@@ -56,7 +56,7 @@ class MainApplication : Application() {
                 preferences =
                     MutableStateFlow(
                         loadCbor<Preferences>(context, PREFERENCES_FILE_NAME, false)?.upgrade()
-                            ?: Preferences()
+                            ?: Preferences(),
                     )
                 val savedTrackIndex =
                     loadCbor<UnfilteredTrackIndex>(context, TRACK_INDEX_FILE_NAME, false)?.upgrade()
@@ -71,12 +71,12 @@ class MainApplication : Application() {
                         else
                             savedTrackIndex.copy(
                                 tracks = savedTrackIndex.tracks + scanCheckpoint.tracks
-                            )
+                            ),
                     )
                 playerState =
                     MutableStateFlow(
                         loadCbor<PlayerState>(context, PLAYER_STATE_FILE_NAME, isCache = false)
-                            ?: PlayerState()
+                            ?: PlayerState(),
                     )
                 analysisIndex =
                     MutableStateFlow(

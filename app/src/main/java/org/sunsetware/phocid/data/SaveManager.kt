@@ -35,25 +35,24 @@ class SaveManager<T : Any>(
     isCache: Boolean,
     private val saveInterval: Duration = 1.seconds,
 ) : AutoCloseable {
-    private val job =
-        coroutineScope.launch {
-            withContext(Dispatchers.IO) {
-                var lastSavedVersion = 0
-                flow
-                    .withIndex()
-                    .conflate()
-                    .onEach { (version, value) ->
-                        if (lastSavedVersion < version) {
-                            if (saveCbor(kType, context, fileName, isCache, value)) {
-                                lastSavedVersion = version
-                            }
+    private val job = coroutineScope.launch {
+        withContext(Dispatchers.IO) {
+            var lastSavedVersion = 0
+            flow
+                .withIndex()
+                .conflate()
+                .onEach { (version, value) ->
+                    if (lastSavedVersion < version) {
+                        if (saveCbor(kType, context, fileName, isCache, value)) {
+                            lastSavedVersion = version
                         }
-                        delay(saveInterval)
                     }
-                    .cancellable()
-                    .collect()
-            }
+                    delay(saveInterval)
+                }
+                .cancellable()
+                .collect()
         }
+    }
 
     override fun close() {
         job.cancel()

@@ -155,20 +155,19 @@ class MainActivity : ComponentActivity(), IntentLauncher {
 
                 val preferences by viewModel.preferences.collectAsStateWithLifecycle()
 
-                val currentTrackColor by
-                    remember {
-                            viewModel.playerManager.state.combine(
-                                coroutineScope,
-                                viewModel.libraryIndex,
-                                viewModel.preferences,
-                            ) { state, library, preferences ->
-                                if (state.actualPlayQueue.isEmpty()) null
-                                else
-                                    library.tracks[state.actualPlayQueue[state.currentIndex]]
-                                        ?.getArtworkColor(preferences.artworkColorPreference)
-                            }
-                        }
-                        .collectAsStateWithLifecycle()
+                val currentTrackColor by remember {
+                    viewModel.playerManager.state.combine(
+                        coroutineScope,
+                        viewModel.libraryIndex,
+                        viewModel.preferences,
+                    ) { state, library, preferences ->
+                        if (state.actualPlayQueue.isEmpty()) null
+                        else
+                            library.tracks[state.actualPlayQueue[state.currentIndex]]
+                                ?.getArtworkColor(preferences.artworkColorPreference)
+                    }
+                }
+                    .collectAsStateWithLifecycle()
 
                 LaunchedEffect(coroutineScope) {
                     playerScreenDragState.coroutineScope = WeakReference(coroutineScope)
@@ -241,7 +240,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                             PermissionRequestDialog(
                                 permissions = permissions,
                                 onPermissionGranted = {},
-                            )
+                            ),
                         )
                     }
                 }
@@ -262,7 +261,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                         modifier =
                             Modifier.background(MaterialTheme.colorScheme.surface).onSizeChanged {
                                 playerScreenDragState.length = it.height.toFloat()
-                            }
+                            },
                     ) {
                         AnimatedForwardBackwardTransition(topLevelScreenStack) { screen ->
                             when (screen) {
@@ -283,7 +282,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                                                         scrimColor,
                                                         alpha = playerScreenDragState.position,
                                                     )
-                                                }
+                                                },
                                         )
                                         Box(
                                             modifier =
@@ -294,7 +293,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                                                                 playerScreenDragState.length)
                                                             .roundToIntOrZero(),
                                                     )
-                                                }
+                                                },
                                         ) {
                                             PlayerScreen(playerScreenCloseDragLock)
                                         }
@@ -361,7 +360,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                     // guessContentTypeFromName can fail if file name contains special characters
                     type =
                         URLConnection.guessContentTypeFromName(
-                            "a." + FilenameUtils.getExtension(tracks.first().path)
+                            "a." + FilenameUtils.getExtension(tracks.first().path),
                         )
                 }
             } else {
@@ -375,7 +374,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                         tracks
                             .map {
                                 URLConnection.guessContentTypeFromName(
-                                    "a." + FilenameUtils.getExtension(it.path)
+                                    "a." + FilenameUtils.getExtension(it.path),
                                 )
                             }
                             .distinct()
