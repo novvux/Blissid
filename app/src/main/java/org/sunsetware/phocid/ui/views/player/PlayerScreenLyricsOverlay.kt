@@ -28,11 +28,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.sunsetware.phocid.data.Lyrics
 import org.sunsetware.phocid.data.LyricsDisplayPreference
@@ -41,6 +37,7 @@ import org.sunsetware.phocid.ui.theme.EXIT_DURATION
 import org.sunsetware.phocid.ui.theme.INACTIVE_ALPHA
 import org.sunsetware.phocid.ui.theme.Typography
 import org.sunsetware.phocid.ui.theme.emphasizedExit
+import org.sunsetware.phocid.utils.awaitNextFrame
 
 @Immutable
 sealed class PlayerScreenLyricsOverlay {
@@ -80,24 +77,21 @@ object PlayerScreenLyricsOverlayDefault : PlayerScreenLyricsOverlay() {
         var visibility by remember { mutableStateOf(false) }
         val alpha = animateFloatAsState(if (visibility) 1f else 0f)
 
-        val lifecycleOwner = LocalLifecycleOwner.current
-        LaunchedEffect(lyrics, preferences, lifecycleOwner) {
+        LaunchedEffect(lyrics, preferences) {
             if (lyrics != null && preferences.lyricsDisplay != LyricsDisplayPreference.DISABLED) {
-                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    while (isActive) {
-                        currentLineIndex = getLineIndex()
-                        currentLine = getLine(currentLineIndex)
-                        nextLine = getLine(currentLineIndex?.let { it + 1 })
-                        visibility =
-                            when (preferences.lyricsDisplay) {
-                                LyricsDisplayPreference.DISABLED -> throw Error() // impossible
-                                LyricsDisplayPreference.DEFAULT -> currentLine.isNotEmpty()
-                                LyricsDisplayPreference.TWO_LINES ->
-                                    currentLine.isNotEmpty() || nextLine.isNotEmpty()
-                            }
+                while (isActive) {
+                    currentLineIndex = getLineIndex()
+                    currentLine = getLine(currentLineIndex)
+                    nextLine = getLine(currentLineIndex?.let { it + 1 })
+                    visibility =
+                        when (preferences.lyricsDisplay) {
+                            LyricsDisplayPreference.DISABLED -> throw Error() // impossible
+                            LyricsDisplayPreference.DEFAULT -> currentLine.isNotEmpty()
+                            LyricsDisplayPreference.TWO_LINES ->
+                                currentLine.isNotEmpty() || nextLine.isNotEmpty()
+                        }
 
-                        delay(42.milliseconds) // 24 fps
-                    }
+                    awaitNextFrame(42.milliseconds) // 24 fps
                 }
             } else {
                 currentLineIndex = null

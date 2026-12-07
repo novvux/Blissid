@@ -34,13 +34,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.sunsetware.phocid.R
@@ -49,6 +45,7 @@ import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.theme.EXIT_DURATION
 import org.sunsetware.phocid.ui.theme.INACTIVE_ALPHA
 import org.sunsetware.phocid.ui.theme.Typography
+import org.sunsetware.phocid.utils.awaitNextFrame
 
 @Immutable
 sealed class PlayerScreenLyricsView {
@@ -86,32 +83,29 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
         val linePositions = remember { AtomicReference(emptyList<Int>()) }
         var currentLineIndex by remember { mutableStateOf(null as Int?) }
 
-        val lifecycleOwner = LocalLifecycleOwner.current
-        LaunchedEffect(lyrics, lifecycleOwner) {
+        LaunchedEffect(lyrics) {
             currentLineIndex = null
             if (lyrics is PlayerScreenLyrics.Synced) {
-                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    while (isActive) {
-                        currentLineIndex = getLineIndex()
-                        if (autoScroll()) {
-                            if (!scrollState.isScrollInProgress) {
-                                linePositions
-                                    .get()
-                                    .getOrNull(currentLineIndex ?: 0)
-                                    ?.let { it - scrollState.viewportSize / 2 }
-                                    ?.let {
-                                        launch {
-                                            if (firstAutoPlayQueueScroll.getAndSet(false)) {
-                                                scrollState.scrollTo(it)
-                                            } else {
-                                                scrollState.animateScrollTo(it)
-                                            }
+                while (isActive) {
+                    currentLineIndex = getLineIndex()
+                    if (autoScroll()) {
+                        if (!scrollState.isScrollInProgress) {
+                            linePositions
+                                .get()
+                                .getOrNull(currentLineIndex ?: 0)
+                                ?.let { it - scrollState.viewportSize / 2 }
+                                ?.let {
+                                    launch {
+                                        if (firstAutoPlayQueueScroll.getAndSet(false)) {
+                                            scrollState.scrollTo(it)
+                                        } else {
+                                            scrollState.animateScrollTo(it)
                                         }
                                     }
-                            }
+                                }
                         }
-                        delay(42.milliseconds) // 24 fps
                     }
+                    awaitNextFrame(42.milliseconds) // 24 fps
                 }
             }
         }

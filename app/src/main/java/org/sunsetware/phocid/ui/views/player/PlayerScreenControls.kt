@@ -42,13 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.Player
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.TNUM
@@ -65,6 +60,7 @@ import org.sunsetware.phocid.ui.theme.contentColor
 import org.sunsetware.phocid.ui.theme.contentColorVariant
 import org.sunsetware.phocid.ui.theme.darken
 import org.sunsetware.phocid.ui.views.MenuItem
+import org.sunsetware.phocid.utils.awaitNextFrame
 import org.sunsetware.phocid.utils.roundToIntOrZero
 
 @Immutable
@@ -261,25 +257,16 @@ class PlayerScreenControlsDefaultBase(
         var isDraggingProgressSlider by remember { mutableStateOf(false) }
 
         // Update progress
-        val lifecycleOwner = LocalLifecycleOwner.current
-        LaunchedEffect(currentTrack, isPlaying, lifecycleOwner) {
-            fun updateProgress() {
+        LaunchedEffect(currentTrack) {
+            while (isActive) {
+                val currentPosition = currentPosition()
                 if (!isDraggingProgressSlider) {
                     progress =
-                        (currentPosition().toFloat() / currentTrack.duration.inWholeMilliseconds)
+                        (currentPosition.toFloat() / (currentTrack.duration.inWholeMilliseconds))
                             .takeIf { !it.isNaN() } ?: 0f
                 }
-            }
-
-            updateProgress()
-
-            // Only poll while the player is visible. Polling at the display refresh rate keeps
-            // the CPU busy even when the app is in the background or the screen is off.
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (isActive) {
-                    updateProgress()
-                    delay(if (isPlaying) 100.milliseconds else 1.seconds)
-                }
+                // Paused while the activity is stopped, unlike a plain delay().
+                awaitNextFrame()
             }
         }
 

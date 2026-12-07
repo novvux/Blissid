@@ -95,13 +95,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -147,6 +143,7 @@ import org.sunsetware.phocid.ui.views.collectionMenuItemsWithoutPlay
 import org.sunsetware.phocid.ui.views.playlist.NewPlaylistDialog
 import org.sunsetware.phocid.ui.views.playlist.PlaylistIoScreen
 import org.sunsetware.phocid.ui.views.preferences.PreferencesScreen
+import org.sunsetware.phocid.utils.awaitNextFrame
 import org.sunsetware.phocid.utils.coerceInOrMin
 import org.sunsetware.phocid.utils.combine
 import org.sunsetware.phocid.utils.flatMapLatest
@@ -768,27 +765,17 @@ private fun BottomBar(
     val animatedThemeAccent = animateColorAsState(LocalThemeAccent.current)
 
     // Update progress
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(currentTrack, isObscured, isPlaying, lifecycleOwner) {
+    LaunchedEffect(currentTrack, isObscured) {
         if (isObscured) return@LaunchedEffect
 
-        fun updateProgress() {
+        while (isActive) {
             progress =
                 if (currentTrack == null) 0f
                 else
                     playerManager.currentPosition.toFloat() /
                         currentTrack!!.duration.inWholeMilliseconds
-        }
-
-        updateProgress()
-
-        // Only poll while the library is visible. Polling at the display refresh rate keeps the
-        // CPU busy even when the app is in the background or the screen is off.
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (isActive) {
-                updateProgress()
-                delay(if (isPlaying) 100.milliseconds else 1.seconds)
-            }
+            // Paused while the activity is stopped, unlike a plain delay().
+            awaitNextFrame()
         }
     }
 
