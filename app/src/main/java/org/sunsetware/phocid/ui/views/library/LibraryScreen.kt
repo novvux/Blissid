@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -773,7 +774,7 @@ private fun BottomBar(
     val animatedThemeAccent = animateColorAsState(LocalThemeAccent.current)
 
     // Update progress
-    LaunchedEffect(currentTrack, isObscured) {
+    LaunchedEffect(currentTrack, isObscured, isPlaying) {
         if (isObscured) return@LaunchedEffect
 
         while (isActive) {
@@ -782,8 +783,9 @@ private fun BottomBar(
                 else
                     playerManager.currentPosition.toFloat() /
                         currentTrack!!.duration.inWholeMilliseconds
-            // Paused while the activity is stopped, unlike a plain delay().
-            awaitNextFrame()
+            // Paused while the activity is stopped, unlike a plain delay(). Throttled so the
+            // progress bar (and its binder call) doesn't redraw at the display refresh rate.
+            awaitNextFrame(if (isPlaying) 100.milliseconds else 1.seconds)
         }
     }
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.isActive
 import org.sunsetware.phocid.R
@@ -257,7 +258,7 @@ class PlayerScreenControlsDefaultBase(
         var isDraggingProgressSlider by remember { mutableStateOf(false) }
 
         // Update progress
-        LaunchedEffect(currentTrack) {
+        LaunchedEffect(currentTrack, isPlaying) {
             while (isActive) {
                 val currentPosition = currentPosition()
                 if (!isDraggingProgressSlider) {
@@ -265,8 +266,9 @@ class PlayerScreenControlsDefaultBase(
                         (currentPosition.toFloat() / (currentTrack.duration.inWholeMilliseconds))
                             .takeIf { !it.isNaN() } ?: 0f
                 }
-                // Paused while the activity is stopped, unlike a plain delay().
-                awaitNextFrame()
+                // Paused while the activity is stopped, unlike a plain delay(). Throttled so the
+                // slider (and its binder call) doesn't update at the display refresh rate.
+                awaitNextFrame(if (isPlaying) 100.milliseconds else 1.seconds)
             }
         }
 
