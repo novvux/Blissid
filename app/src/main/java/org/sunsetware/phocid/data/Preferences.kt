@@ -12,6 +12,7 @@ import com.ibm.icu.text.RuleBasedCollator
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import org.sunsetware.phocid.R
@@ -83,7 +84,10 @@ data class Preferences(
     val defaultShuffleModeList: DefaultShuffleMode = DefaultShuffleMode.KEEP_CURRENT,
     val previousButtonRestartsCurrentTrack: PreviousButtonRestartsCurrentTrack =
         PreviousButtonRestartsCurrentTrack.AFTER_3_SECONDS,
-    val audioOffloading: Boolean = false,
+    // Offload is opt-in because some device HALs advertise Opus offload but fail at runtime
+    // (AudioTrack write error), which makes media3 retry forever. The new serialized key resets
+    // the value once for installs that picked up the broken default.
+    @SerialName("audioOffloadingV3") val audioOffloading: Boolean = false,
     // Indexing
     val advancedMetadataExtraction: Boolean = false,
     val disableArtworkColorExtraction: Boolean = false,

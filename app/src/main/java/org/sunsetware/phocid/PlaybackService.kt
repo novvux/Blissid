@@ -7,16 +7,22 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.os.bundleOf
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.audio.DefaultAudioOffloadSupportProvider
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -63,6 +69,8 @@ import org.sunsetware.phocid.utils.Random
 class PlaybackService : MediaLibraryService() {
     private var mediaSession: MediaLibrarySession? = null
     private val mainScope = MainScope()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var playerStateCaptureScheduled = false
     private val timerMutex = Mutex()
     @Volatile private var timerTarget = -1L
     @Volatile private var timerJob = null as Job?
@@ -86,6 +94,12 @@ class PlaybackService : MediaLibraryService() {
                 GlobalData.preferences.value.previousButtonRestartsCurrentTrack
                     .maxSeekToPreviousPositionMs,
             )
+
+        // Apply the offload preference before playback starts. media3 falls back to PCM decoding
+        // automatically when the device cannot offload the current format.
+        audioOffloading = GlobalData.preferences.value.audioOffloading
+        player.updateAudioOffloading(audioOffloading)
+        logOpusOffloadSupport(player)
 
         // Integrate with system equalizer.
         sendBroadcast(
@@ -162,6 +176,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {}
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         getSystemService(AudioManager::class.java)
             .unregisterAudioDeviceCallback(audioDeviceCallback)
         mediaSession?.run {
@@ -175,12 +190,38 @@ class PlaybackService : MediaLibraryService() {
 
     // region Initialization details
 
+    /**
+     * [capturePlayerState] walks the whole play queue, so calling it synchronously for every
+     * player event can block the main thread for seconds on large queues when many events fire
+     * in quick succession (e.g. renderer retries). Coalesce bursts into one capture.
+     */
+    private fun schedulePlayerStateCapture(player: Player) {
+        if (playerStateCaptureScheduled) return
+        playerStateCaptureScheduled = true
+        mainHandler.postDelayed(
+            {
+                playerStateCaptureScheduled = false
+                GlobalData.playerState.update { player.capturePlayerState() }
+            },
+            100,
+        )
+    }
+
     private fun createListener(player: CustomizedPlayer): Player.Listener {
         return object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                GlobalData.playerState.update { player.capturePlayerState() }
+                schedulePlayerStateCapture(player)
                 GlobalData.playerTransientState.update { player.captureTransientState() }
-                mediaSession?.setMediaButtonPreferences(commandButtons(player))
+                if (
+                    events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                    )
+                ) {
+                    mediaSession?.setMediaButtonPreferences(commandButtons(player))
+                }
 
                 if (
                     events.containsAny(
@@ -208,7 +249,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // onEvent won't trigger for this...
-                GlobalData.playerState.update { player.capturePlayerState() }
+                schedulePlayerStateCapture(player)
                 mediaSession?.setMediaButtonPreferences(commandButtons(player))
             }
 
@@ -546,6 +587,9 @@ class PlaybackService : MediaLibraryService() {
                     if (audioOffloading) {
                         AudioOffloadPreferences.Builder()
                             .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
+                            // Offload trades gapless transitions for battery savings on devices
+                            // that support the format but not gapless offload.
+                            .setIsGaplessSupportRequired(false)
                             .setIsSpeedChangeSupportRequired(
                                 playbackParameters.speed != 1f || playbackParameters.pitch != 1f,
                             )
@@ -559,6 +603,22 @@ class PlaybackService : MediaLibraryService() {
                     },
                 )
                 .build()
+    }
+
+    private fun logOpusOffloadSupport(player: CustomizedPlayer) {
+        val format =
+            Format.Builder()
+                .setSampleMimeType(MimeTypes.AUDIO_OPUS)
+                .setSampleRate(48_000)
+                .setChannelCount(2)
+                .build()
+        val support =
+            DefaultAudioOffloadSupportProvider(this)
+                .getAudioOffloadSupport(format, player.audioAttributes)
+        Log.i(
+            "Phocid",
+            "Audio offload preference=$audioOffloading Opus offload supported=${support.isFormatSupported} gapless=${support.isGaplessSupported} speedChange=${support.isSpeedChangeSupported}",
+        )
     }
 
     // endregion

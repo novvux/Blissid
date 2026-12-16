@@ -2,19 +2,26 @@ package org.sunsetware.phocid.data
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
+import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -60,24 +67,65 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
         }
     }
 
+    private val powerManager = context.getSystemService(PowerManager::class.java)
+    private val analysisDispatcher =
+        Executors.newFixedThreadPool(2) { runnable ->
+                Thread(runnable, "bliss-analysis").apply {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                }
+            }
+            .asCoroutineDispatcher()
+
     private val mutex = Mutex()
     private var collectorJob: Job? = null
     private var notificationJob: Job? = null
-    private var analysisJob: Job? = null
+    @Volatile private var analysisJob: Job? = null
     private val _progress = MutableStateFlow(null as Pair<Int, Int>?)
     val progress: StateFlow<Pair<Int, Int>?> = _progress.asStateFlow()
 
+    private val gateTriggers = MutableStateFlow(0)
+    private val powerSaveReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                gateTriggers.update { it + 1 }
+            }
+        }
+    private val thermalListener =
+        PowerManager.OnThermalStatusChangedListener { gateTriggers.update { it + 1 } }
+
     fun initialize() {
+        ContextCompat.registerReceiver(
+            context,
+            powerSaveReceiver,
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        powerManager.addThermalStatusListener(context.mainExecutor, thermalListener)
         collectorJob =
             coroutineScope.launch {
-                combine(GlobalData.unfilteredTrackIndex, GlobalData.preferences) { _, preferences ->
-                        preferences.dailyMixEnabled
-                    }
-                    .onEach { enabled -> if (enabled) requestAnalyze() else cancelAnalysis() }
+                combine(
+                        GlobalData.unfilteredTrackIndex,
+                        GlobalData.preferences,
+                        GlobalData.playerTransientState,
+                        gateTriggers,
+                    ) { _, _, _, _ -> canAnalyzeNow() }
+                    .onEach { allowed -> if (allowed) requestAnalyze() else cancelAnalysis() }
                     .collect()
             }
         notificationJob =
             coroutineScope.launch { _progress.collect { updateProgressNotification(it) } }
+    }
+
+    /**
+     * Analysis is background work: never compete with playback, and back off when the system asks
+     * apps to save power or when the device is already thermally throttled.
+     */
+    private fun canAnalyzeNow(): Boolean {
+        if (!GlobalData.preferences.value.dailyMixEnabled) return false
+        if (GlobalData.playerTransientState.value.isPlaying) return false
+        if (powerManager.isPowerSaveMode) return false
+        if (powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
+        return true
     }
 
     private fun notificationsEnabled(): Boolean =
@@ -111,10 +159,11 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
 
     /** Explicitly kick off an analysis pass, e.g. right after [scanLibrary] completes. */
     fun requestAnalyze() {
-        if (!GlobalData.preferences.value.dailyMixEnabled) {
+        if (!canAnalyzeNow()) {
             cancelAnalysis()
             return
         }
+        if (analysisJob?.isActive == true) return
         coroutineScope.launch { analyze() }
     }
 
@@ -126,10 +175,10 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
     }
 
     private suspend fun analyze() {
-        if (!GlobalData.preferences.value.dailyMixEnabled) return
+        if (!canAnalyzeNow()) return
         if (analysisJob?.isActive == true) return
         mutex.withLock {
-            if (!GlobalData.preferences.value.dailyMixEnabled) return
+            if (!canAnalyzeNow()) return
             if (analysisJob?.isActive == true) return
             analysisJob = coroutineScope.launch { analyzeWorker() }
         }
@@ -137,9 +186,9 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
 
     private suspend fun analyzeWorker() {
         try {
-            withContext(Dispatchers.Default.limitedParallelism(2)) {
+            withContext(analysisDispatcher) {
                 while (currentCoroutineContext().isActive) {
-                    if (!GlobalData.preferences.value.dailyMixEnabled) break
+                    if (!canAnalyzeNow()) break
 
                     val trackIndex = GlobalData.unfilteredTrackIndex.value
                     val known = GlobalData.analysisIndex.value.entries
@@ -177,41 +226,43 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                             val worker = launch {
                                 for (track in channel) {
                                     if (!isActive) break
-                                    if (!GlobalData.preferences.value.dailyMixEnabled) break
+                                    if (!canAnalyzeNow()) break
                                     yield()
                                     val trackInfo = mimeByTrack[track.id] ?: Triple("", "", "")
                                     val start = System.nanoTime()
                                     val (result, error) =
                                         withTimeout(120_000L) {
-                                            withContext(Dispatchers.IO) {
-                                                var resolved: Resolved? = null
-                                                try {
-                                                    resolved =
-                                                        resolveFile(
-                                                            track.id,
-                                                            trackInfo.first,
-                                                            trackInfo.second,
-                                                            trackInfo.third,
-                                                            cacheDir,
-                                                        )
-                                                } catch (ex: Exception) {
-                                                    return@withContext (null to ex.message)
-                                                }
-                                                if (resolved == null)
-                                                    return@withContext (null to "no file")
-                                                try {
-                                                    val isOpus = sniffOpus(resolved.file)
-                                                    val features =
-                                                        BlissNative.analyzeAudioFileOrNull(
-                                                            resolved.file.absolutePath,
-                                                            isOpus,
-                                                        )
-                                                    features?.toList() to null
-                                                } catch (ex: Exception) {
-                                                    null to ex.message
-                                                } finally {
-                                                    if (resolved.owned) resolved.file.delete()
-                                                }
+                                            var resolved: Resolved? = null
+                                            try {
+                                                resolved =
+                                                    resolveFile(
+                                                        track.id,
+                                                        trackInfo.first,
+                                                        trackInfo.second,
+                                                        trackInfo.third,
+                                                        cacheDir,
+                                                    )
+                                            } catch (ex: CancellationException) {
+                                                throw ex
+                                            } catch (ex: Exception) {
+                                                return@withTimeout (null to ex.message)
+                                            }
+                                            if (resolved == null)
+                                                return@withTimeout (null to "no file")
+                                            try {
+                                                val isOpus = sniffOpus(resolved.file)
+                                                val features =
+                                                    BlissNative.analyzeAudioFileOrNull(
+                                                        resolved.file.absolutePath,
+                                                        isOpus,
+                                                    )
+                                                features?.toList() to null
+                                            } catch (ex: CancellationException) {
+                                                throw ex
+                                            } catch (ex: Exception) {
+                                                null to ex.message
+                                            } finally {
+                                                if (resolved.owned) resolved.file.delete()
                                             }
                                         }
                                     val features = result
@@ -350,6 +401,9 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
         analysisJob?.cancel()
         collectorJob?.cancel()
         notificationJob?.cancel()
+        runCatching { context.unregisterReceiver(powerSaveReceiver) }
+        powerManager.removeThermalStatusListener(thermalListener)
+        analysisDispatcher.close()
         notificationManager.cancel(ANALYSIS_PROGRESS_NOTIFICATION_ID)
     }
 }

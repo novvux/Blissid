@@ -6,7 +6,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import org.sunsetware.phocid.data.getUnshuffledIndex
@@ -17,6 +16,19 @@ import org.sunsetware.phocid.utils.Random
 class CustomizedPlayer(val inner: ExoPlayer) : ForwardingPlayer(inner) {
     private val listeners = mutableSetOf<Player.Listener>()
     private var shuffle = false
+
+    init {
+        inner.addAudioOffloadListener(
+            object : ExoPlayer.AudioOffloadListener {
+                override fun onOffloadedPlayback(isOffloaded: Boolean) {
+                    Log.i(
+                        "Phocid",
+                        "Audio offload ${if (isOffloaded) "engaged" else "not active"}",
+                    )
+                }
+            }
+        )
+    }
 
     override fun addListener(listener: Player.Listener) {
         listeners.add(listener)
@@ -131,16 +143,5 @@ fun CustomizedPlayer(context: Context, maxSeekToPreviousPositionMs: Long): Custo
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build()
-        .apply {
-            trackSelectionParameters =
-                trackSelectionParameters
-                    .buildUpon()
-                    .setAudioOffloadPreferences(
-                        AudioOffloadPreferences.Builder()
-                            .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
-                            .build(),
-                    )
-                    .build()
-        }
         .let { CustomizedPlayer(it) }
 }

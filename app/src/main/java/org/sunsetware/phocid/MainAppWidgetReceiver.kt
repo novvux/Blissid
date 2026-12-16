@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.LruCache
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -76,11 +77,22 @@ import org.sunsetware.phocid.ui.theme.primaryLight
 import org.sunsetware.phocid.ui.theme.surfaceDark
 import org.sunsetware.phocid.ui.theme.surfaceLight
 import org.sunsetware.phocid.ui.theme.toGlanceStyle
+import org.sunsetware.phocid.utils.Boxed
 import org.sunsetware.phocid.utils.combine
 
 class MainAppWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = MainAppWidget()
 }
+
+private data class WidgetArtworkKey(
+    val artworkKey: String,
+    val highRes: Boolean,
+    val sizeLimit: Int,
+    val crop: Boolean,
+)
+
+// Shared by all tracks in an album folder, like the palette cache in LibraryIndex.
+private val widgetArtworkCache = LruCache<WidgetArtworkKey, Boxed<Bitmap?>>(4)
 
 class MainAppWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -102,14 +114,29 @@ class MainAppWidget : GlanceAppWidget() {
                         ]
                 track to
                     track?.let {
-                        loadArtwork(
-                            context,
-                            it.id,
-                            it.path,
-                            preferences.highResArtworkPreference.player,
-                            preferences.widgetArtworkResolutionLimit,
-                            preferences.widgetLayout.standaloneArtwork,
-                        )
+                        val key =
+                            WidgetArtworkKey(
+                                it.path?.substringBeforeLast('/') ?: it.id.toString(),
+                                preferences.highResArtworkPreference.player,
+                                preferences.widgetArtworkResolutionLimit,
+                                preferences.widgetLayout.standaloneArtwork,
+                            )
+                        val cached = widgetArtworkCache.get(key)
+                        if (cached != null) {
+                            cached.value
+                        } else {
+                            loadArtwork(
+                                    context,
+                                    it.id,
+                                    it.path,
+                                    preferences.highResArtworkPreference.player,
+                                    preferences.widgetArtworkResolutionLimit,
+                                    preferences.widgetLayout.standaloneArtwork,
+                                )
+                                .also { bitmap ->
+                                    widgetArtworkCache.put(key, Boxed(bitmap))
+                                }
+                        }
                     }
             }
 
