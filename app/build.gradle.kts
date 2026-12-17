@@ -21,8 +21,8 @@ android {
         applicationId = "com.blissid"
         minSdk = 30
         targetSdk = 37
-        versionCode = 20261208
-        versionName = "20261208"
+        versionCode = 20261217
+        versionName = "20261217"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
