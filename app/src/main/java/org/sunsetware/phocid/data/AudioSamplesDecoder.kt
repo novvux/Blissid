@@ -107,15 +107,17 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         var outputEos = false
         var iterSinceOutput = 0
         val startNs = System.nanoTime()
+        val timeoutNs = 5_000_000_000L
 
         while (!outputEos) {
             if (sampleRate > 0 && totalFrames >= sampleRate * capSeconds) {
                 inputEos = true
             }
-            if (System.nanoTime() - startNs > 120_000_000_000L) {
-                // Safety valve: give up on a pathological track instead of hanging a worker forever.
-                Log.w("Phocid", "decode timed out after 120s")
-                break
+            if (System.nanoTime() - startNs > timeoutNs) {
+                // Platform decoders occasionally wedge on a track. Fail fast and let the caller
+                // fall back to the native decoder instead of stalling all analysis workers.
+                Log.w("Phocid", "platform decode timed out after 5s")
+                return null
             }
             if (!inputEos) {
                 val index = codec.dequeueInputBuffer(5_000L)

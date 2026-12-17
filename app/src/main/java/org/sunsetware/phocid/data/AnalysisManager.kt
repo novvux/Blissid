@@ -50,7 +50,8 @@ import org.sunsetware.phocid.utils.icuFormat
 private const val ANALYSIS_BATCH_SIZE = 32
 private const val ANALYSIS_PROGRESS_UPDATE_INTERVAL = 4
 private const val ANALYSIS_CAP_SECONDS = 90
-private const val MAX_PLATFORM_DECODE_FAILURES = 3
+private const val MAX_PLATFORM_DECODE_FAILURES = 1
+@Volatile private var platformDecodeDisabled = false
 
 /** Picks worker count from CPU topology/RAM: 1 on low-end, 2 on mid-range, 4 on flagship. */
 private fun detectAnalysisWorkerCount(context: Context): Int {
@@ -322,13 +323,10 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                             // unreliable (especially under churn), so
                                                             // fall back to the native decoder after a
                                                             // few failures.
-                                                            if (!isOpus) {
+                                                            if (!isOpus && !platformDecodeDisabled) {
                                                                 val samples =
                                                                     decoderMutex.withLock {
-                                                                        if (
-                                                                            platformDecodeFailures >=
-                                                                                MAX_PLATFORM_DECODE_FAILURES
-                                                                        ) {
+                                                                        if (platformDecodeDisabled) {
                                                                             null
                                                                         } else {
                                                                             val decoder =
@@ -344,8 +342,8 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                                                                 it
                                                                                         }
                                                                             if (decoder == null) {
-                                                                                platformDecodeFailures =
-                                                                                    MAX_PLATFORM_DECODE_FAILURES
+                                                                                platformDecodeDisabled =
+                                                                                    true
                                                                                 null
                                                                             } else {
                                                                                 val decoded =
@@ -359,9 +357,17 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                                                         .getOrNull()
                                                                                 if (decoded == null) {
                                                                                     platformDecodeFailures++
-                                                                                } else {
-                                                                                    platformDecodeFailures =
-                                                                                        0
+                                                                                    if (
+                                                                                        platformDecodeFailures >=
+                                                                                            MAX_PLATFORM_DECODE_FAILURES
+                                                                                    ) {
+                                                                                        platformDecodeDisabled =
+                                                                                            true
+                                                                                        Log.w(
+                                                                                            "Phocid",
+                                                                                            "Platform decoding failed; using native decoder",
+                                                                                        )
+                                                                                    }
                                                                                 }
                                                                                 decoded
                                                                             }
