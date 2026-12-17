@@ -8,6 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.sunsetware.phocid.data.AnalysisEntry
 import org.sunsetware.phocid.data.AnalysisIndex
+import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.InvalidTrack
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.RecommendationMetric
@@ -27,6 +28,15 @@ class RecommendationsTest {
 
     fun track(id: Long, artists: List<String>, genres: List<String>): Track {
         return InvalidTrack.copy(id = id, artists = artists, genres = genres)
+    }
+
+    fun track(
+        id: Long,
+        artists: List<String>,
+        genres: List<String>,
+        album: String?,
+    ): Track {
+        return InvalidTrack.copy(id = id, artists = artists, genres = genres, album = album)
     }
 
     fun features(vararg values: Double): List<Float> {
@@ -225,5 +235,57 @@ class RecommendationsTest {
                 maxTracksPerArtist = 2,
             )
         assertThat(result.map { it.id }).containsExactly(2L, 3L, 5L)
+    }
+
+    @Test
+    fun recommend_diversity_PrefersDifferentArtistAndAlbum() {
+        val seed = track(1, listOf("A"), listOf("Rock"), "Album X")
+        val sameArtist = track(2, listOf("A"), listOf("Rock"), "Album X")
+        val differentArtist = track(3, listOf("B"), listOf("Rock"), "Album Y")
+        val index = libraryIndex(listOf(seed, sameArtist, differentArtist))
+        val entries =
+            mapOf(
+                1L to AnalysisEntry(1, 1, features(1.0)),
+                2L to AnalysisEntry(2, 1, features(1.0)),
+                3L to AnalysisEntry(3, 1, features(1.0)),
+            )
+        val result = recommend(seed, index, AnalysisIndex(entries))
+        assertThat(result.map { it.id }).containsExactly(1L, 3L, 2L)
+    }
+
+    @Test
+    fun recommend_history_PenalizesRecentlyPlayedAndSkippedTracks() {
+        val seed = track(1)
+        val recentlyPlayed = track(2)
+        val skipped = track(3)
+        val fresh = track(4)
+        val index = libraryIndex(listOf(seed, recentlyPlayed, skipped, fresh))
+        val entries =
+            mapOf(
+                1L to AnalysisEntry(1, 1, features(1.0)),
+                2L to AnalysisEntry(2, 1, features(1.0)),
+                3L to AnalysisEntry(3, 1, features(1.0)),
+                4L to AnalysisEntry(4, 1, features(1.0)),
+            )
+        val now = 10_000_000L
+        val history =
+            ListeningHistory(
+                entries =
+                    mapOf(
+                        2L to
+                            org.sunsetware.phocid.data.TrackListeningStats(
+                                playCount = 1,
+                                lastPlayedAt = now - 1_000L,
+                            ),
+                        3L to
+                            org.sunsetware.phocid.data.TrackListeningStats(
+                                skipCount = 5,
+                                lastSkippedAt = now - 100_000L,
+                            ),
+                    )
+            )
+        val result =
+            recommend(seed, index, AnalysisIndex(entries), history = history, now = now)
+        assertThat(result.map { it.id }).containsExactly(1L, 4L, 3L, 2L)
     }
 }

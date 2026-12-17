@@ -21,6 +21,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.pm.ShortcutManagerCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.UiManager
@@ -122,25 +125,35 @@ fun trackMenuItems(
                         } else {
                             emptySet()
                         }
-                    val recommendations =
-                        recommend(
-                            track,
-                            uiManager.currentLibraryIndex,
-                            uiManager.currentAnalysisIndex,
-                            excludeIds = excludeIds,
-                            count = preferences.radioCount,
-                            metric = preferences.radioMetric,
-                        )
-                    if (recommendations.isEmpty()) {
-                        uiManager.toast(
-                            if (GlobalData.analysisManager.progress.value != null) {
-                                Strings[R.string.toast_radio_analysis_in_progress]
-                            } else {
-                                Strings[R.string.toast_radio_no_recommendations]
+                    val libraryIndex = uiManager.currentLibraryIndex
+                    val analysisIndex = uiManager.currentAnalysisIndex
+                    val history = GlobalData.listeningHistory.value
+                    val now = System.currentTimeMillis()
+                    uiManager.coroutineScope.launch {
+                        val recommendations =
+                            withContext(Dispatchers.Default) {
+                                recommend(
+                                    track,
+                                    libraryIndex,
+                                    analysisIndex,
+                                    excludeIds = excludeIds,
+                                    count = preferences.radioCount,
+                                    metric = preferences.radioMetric,
+                                    history = history,
+                                    now = now,
+                                )
                             }
-                        )
-                    } else {
-                        playerManager.setTracks(recommendations, 0)
+                        if (recommendations.isEmpty()) {
+                            uiManager.toast(
+                                if (GlobalData.analysisManager.progress.value != null) {
+                                    Strings[R.string.toast_radio_analysis_in_progress]
+                                } else {
+                                    Strings[R.string.toast_radio_no_recommendations]
+                                }
+                            )
+                        } else {
+                            playerManager.setTracks(recommendations, 0)
+                        }
                     }
                 },
             )

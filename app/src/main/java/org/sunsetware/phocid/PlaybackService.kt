@@ -78,6 +78,9 @@ class PlaybackService : MediaLibraryService() {
     @Volatile private var playOnOutputDeviceConnection = false
     @Volatile private var audioOffloading = true
     @Volatile private var lastIndex = null as Int?
+    private var listeningTrackId: Long? = null
+    private var listeningTrackStartedAt = 0L
+    private var listeningTrackPlayedMs = 0L
     @Volatile private var reshuffleOnRepeat = false
     @Volatile private var defaultShuffleModeTrack = DefaultShuffleMode.KEEP_CURRENT
     @Volatile private var defaultShuffleModeList = DefaultShuffleMode.KEEP_CURRENT
@@ -176,6 +179,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {}
 
     override fun onDestroy() {
+        finishListeningSession()
         mainHandler.removeCallbacksAndMessages(null)
         getSystemService(AudioManager::class.java)
             .unregisterAudioDeviceCallback(audioDeviceCallback)
@@ -207,6 +211,43 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
+    private fun pauseListeningSession() {
+        if (listeningTrackId != null && listeningTrackStartedAt != 0L) {
+            listeningTrackPlayedMs += SystemClock.elapsedRealtime() - listeningTrackStartedAt
+            listeningTrackStartedAt = 0L
+        }
+    }
+
+    private fun finishListeningSession() {
+        val trackId = listeningTrackId ?: return
+        pauseListeningSession()
+        val playedMs = listeningTrackPlayedMs
+        listeningTrackId = null
+        listeningTrackPlayedMs = 0L
+        val durationMs =
+            GlobalData.libraryIndex.value.tracks[trackId]?.duration?.inWholeMilliseconds ?: 0L
+        val thresholdMs =
+            if (durationMs > 0) (durationMs / 2).coerceIn(10_000L, 60_000L) else 10_000L
+        val now = System.currentTimeMillis()
+        GlobalData.listeningHistory.update { history ->
+            if (playedMs >= thresholdMs) history.recordPlay(trackId, now)
+            else history.recordSkip(trackId, now)
+        }
+    }
+
+    private fun updateListeningSession(player: Player) {
+        val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        if (trackId != listeningTrackId) {
+            finishListeningSession()
+            listeningTrackId = trackId
+            listeningTrackPlayedMs = 0L
+            listeningTrackStartedAt = 0L
+        }
+        if (player.isPlaying && listeningTrackStartedAt == 0L) {
+            listeningTrackStartedAt = SystemClock.elapsedRealtime()
+        }
+    }
+
     private fun createListener(player: CustomizedPlayer): Player.Listener {
         return object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -223,6 +264,16 @@ class PlaybackService : MediaLibraryService() {
                     mediaSession?.setMediaButtonPreferences(commandButtons(player))
                 }
 
+                if (
+                    events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                        player.playbackState == Player.STATE_ENDED
+                ) {
+                    finishListeningSession()
+                }
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+                    if (player.isPlaying) updateListeningSession(player)
+                    else pauseListeningSession()
+                }
                 if (
                     events.containsAny(
                         Player.EVENT_IS_PLAYING_CHANGED,
@@ -272,6 +323,7 @@ class PlaybackService : MediaLibraryService() {
                     player.enableShuffle()
                 }
                 lastIndex = player.currentMediaItemIndex
+                updateListeningSession(player)
             }
         }
     }

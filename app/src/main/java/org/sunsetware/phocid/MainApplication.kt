@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.AnalysisManager
 import org.sunsetware.phocid.data.LibraryIndex
+import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.PlayerState
 import org.sunsetware.phocid.data.PlaylistManager
 import org.sunsetware.phocid.data.Preferences
@@ -83,6 +84,11 @@ class MainApplication : Application() {
                         loadCbor<AnalysisIndex>(context, ANALYSIS_INDEX_FILE_NAME, false)
                             ?: AnalysisIndex()
                     )
+                listeningHistory =
+                    MutableStateFlow(
+                        loadCbor<ListeningHistory>(context, LISTENING_HISTORY_FILE_NAME, false)
+                            ?: ListeningHistory()
+                    )
 
                 // LibraryIndex() is expensive, so extracting only the relevant
                 // preferences first would avoid unnecessary computation
@@ -101,7 +107,14 @@ class MainApplication : Application() {
                     }
 
                 playlistManager =
-                    PlaylistManager(context, defaultScope, preferences, libraryIndex, analysisIndex)
+                    PlaylistManager(
+                        context,
+                        defaultScope,
+                        preferences,
+                        libraryIndex,
+                        analysisIndex,
+                        listeningHistory,
+                    )
                 playlistManager.initialize()
 
                 analysisManager = AnalysisManager(context, defaultScope)
@@ -119,6 +132,14 @@ class MainApplication : Application() {
                     )
                 saveManagers +=
                     SaveManager(context, ioScope, playerState, PLAYER_STATE_FILE_NAME, false)
+                saveManagers +=
+                    SaveManager(
+                        context,
+                        ioScope,
+                        listeningHistory,
+                        LISTENING_HISTORY_FILE_NAME,
+                        false,
+                    )
                 saveManagers +=
                     SaveManager(
                         context,

@@ -15,6 +15,7 @@ const val TRACK_SCAN_CHECKPOINT_FILE_NAME = "trackScanCheckpoint"
 const val PLAYER_STATE_FILE_NAME = "playerState"
 const val UI_STATE_FILE_NAME = "uiState"
 const val ANALYSIS_INDEX_FILE_NAME = "analysisIndex"
+const val LISTENING_HISTORY_FILE_NAME = "listeningHistory"
 
 const val UNSHUFFLED_INDEX_KEY = "originalIndex"
 const val SET_TIMER_COMMAND = "setTimer"

@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.AnalysisManager
 import org.sunsetware.phocid.data.LibraryIndex
+import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.PlayerState
 import org.sunsetware.phocid.data.PlayerTransientState
 import org.sunsetware.phocid.data.PlaylistManager
@@ -32,6 +33,7 @@ object GlobalData {
     @Volatile lateinit var libraryIndex: StateFlow<LibraryIndex>
 
     @Volatile lateinit var analysisIndex: MutableStateFlow<AnalysisIndex>
+    @Volatile lateinit var listeningHistory: MutableStateFlow<ListeningHistory>
     @Volatile lateinit var analysisManager: AnalysisManager
 
     @Volatile lateinit var playlistManager: PlaylistManager

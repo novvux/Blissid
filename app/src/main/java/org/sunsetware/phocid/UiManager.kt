@@ -75,7 +75,7 @@ interface IntentLauncher {
 @Stable
 class UiManager(
     private val context: Context,
-    coroutineScope: CoroutineScope,
+    val coroutineScope: CoroutineScope,
     private val preferences: StateFlow<Preferences>,
     private val libraryIndex: StateFlow<LibraryIndex>,
     private val analysisIndex: StateFlow<AnalysisIndex>,

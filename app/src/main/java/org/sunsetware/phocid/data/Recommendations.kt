@@ -78,6 +78,8 @@ fun recommend(
     excludeIds: Set<Long> = emptySet(),
     count: Int = 50,
     metric: RecommendationMetric = RecommendationMetric.EUCLIDEAN,
+    history: ListeningHistory = ListeningHistory(),
+    now: Long = System.currentTimeMillis(),
 ): List<Track> {
     if (analysisIndex.entries[seed.id]?.features == null) return emptyList()
     val candidates =
@@ -90,16 +92,20 @@ fun recommend(
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
     val seedEntry = analysisIndex.entries.getValue(seed.id)
     val seedVector = space.vectorFor(seed.id, checkNotNull(seedEntry.features))
-    val sorted =
-        candidates
-            .map { track ->
-                val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
-                val d =
-                    distance(metric, seed, track, seedVector, space.vectorFor(track.id, features))
-                d to track
-            }
-            .sortedBy { it.first }
-    return listOf(seed) + sorted.take(count).map { it.second }
+    val scored =
+        candidates.map { track ->
+            val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
+            distance(metric, seed, track, seedVector, space.vectorFor(track.id, features)) to track
+        }
+    return listOf(seed) +
+        rerankDiverse(
+            scored = scored,
+            count = count,
+            maxTracksPerArtist = null,
+            contextTracks = listOf(seed),
+            history = history,
+            now = now,
+        )
 }
 
 /**
@@ -114,6 +120,8 @@ fun recommendFromSeeds(
     count: Int = 50,
     metric: RecommendationMetric = RecommendationMetric.EUCLIDEAN,
     maxTracksPerArtist: Int = 5,
+    history: ListeningHistory = ListeningHistory(),
+    now: Long = System.currentTimeMillis(),
 ): List<Track> {
     if (seeds.isEmpty()) return emptyList()
     val validSeeds = seeds.filter { analysisIndex.entries[it.id]?.features != null }
@@ -144,22 +152,14 @@ fun recommendFromSeeds(
             }
             best to candidate
         }
-    val artistCounts = mutableMapOf<String, Int>()
-    return scored
-        .sortedBy { it.first }
-        .mapNotNull { (_, track) ->
-            val artistCapped =
-                track.artists.any { artist -> (artistCounts[artist] ?: 0) >= maxTracksPerArtist }
-            if (artistCapped) {
-                null
-            } else {
-                track.artists.forEach { artist ->
-                    artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
-                }
-                track
-            }
-        }
-        .take(count)
+    return rerankDiverse(
+        scored = scored,
+        count = count,
+        maxTracksPerArtist = maxTracksPerArtist,
+        contextTracks = validSeeds,
+        history = history,
+        now = now,
+    )
 }
 
 // --- Shared scoring --------------------------------------------------------
@@ -191,16 +191,49 @@ private fun analyzeSpace(
     libraryIndex: LibraryIndex,
     metric: RecommendationMetric,
 ): RecommendationSpace {
-    val analyzed =
-        analysisIndex.entries.values.filter { entry ->
-            entry.features != null && libraryIndex.tracks.containsKey(entry.id)
+    return RecommendationSpaceCache.get(analysisIndex, libraryIndex, metric)
+}
+
+/**
+ * Normalization and PCA only depend on the analyzed library, not on the seed track. Cache them for
+ * the current immutable analysis/library snapshots so repeated radio clicks and Daily mix rebuilds
+ * do not recompute the whole space every time.
+ */
+private object RecommendationSpaceCache {
+    private var cachedAnalysisIndex: AnalysisIndex? = null
+    private var cachedLibraryIndex: LibraryIndex? = null
+    private var cachedNormalized: Map<Long, List<Float>>? = null
+    private var cachedPca: Map<Long, List<Float>>? = null
+    private var pcaComputed = false
+
+    @Synchronized
+    fun get(
+        analysisIndex: AnalysisIndex,
+        libraryIndex: LibraryIndex,
+        metric: RecommendationMetric,
+    ): RecommendationSpace {
+        if (cachedAnalysisIndex !== analysisIndex || cachedLibraryIndex !== libraryIndex) {
+            val analyzed =
+                analysisIndex.entries.values.filter { entry ->
+                    entry.features != null && libraryIndex.tracks.containsKey(entry.id)
+                }
+            cachedNormalized =
+                if (analyzed.size >= NORMALIZATION_MIN_TRACKS) normalize(analyzed) else null
+            cachedPca = null
+            pcaComputed = false
+            cachedAnalysisIndex = analysisIndex
+            cachedLibraryIndex = libraryIndex
         }
-    val normalized = if (analyzed.size >= NORMALIZATION_MIN_TRACKS) normalize(analyzed) else null
-    val pcaProjection =
-        if (metric == RecommendationMetric.PCA && normalized != null) {
-            pcaProject(normalized, PCA_COMPONENT_COUNT)
-        } else null
-    return RecommendationSpace(normalized, pcaProjection, metric)
+        if (metric == RecommendationMetric.PCA && !pcaComputed) {
+            cachedPca = cachedNormalized?.let { pcaProject(it, PCA_COMPONENT_COUNT) }
+            pcaComputed = true
+        }
+        return RecommendationSpace(
+            cachedNormalized,
+            if (metric == RecommendationMetric.PCA) cachedPca else null,
+            metric,
+        )
+    }
 }
 
 private fun distance(
@@ -350,4 +383,121 @@ private fun artistBlendedDistance(seed: Track, candidate: Track, baseDistance: D
     val sharedGenres = seed.genres.count { it in candidate.genres }
     return baseDistance + sharedArtists * ARTIST_BLEND_SHARED_ARTIST_WEIGHT -
         sharedGenres * ARTIST_BLEND_SHARED_GENRE_WEIGHT
+}
+
+// --- Diversity reranking and personalization ---------------------------------
+
+private const val DIVERSITY_ARTIST_PENALTY = 0.75
+private const val DIVERSITY_ALBUM_PENALTY = 0.35
+private const val DIVERSITY_GENRE_PENALTY = 0.1
+private const val DIVERSITY_MAX_SHARED_GENRES = 3
+private const val RECENT_PLAY_COOLDOWN_MILLIS = 6 * 60 * 60 * 1000L
+private const val RECENT_PLAY_PENALTY = 0.8
+private const val SKIP_RATE_PENALTY = 0.5
+private const val PLAY_COUNT_BONUS = 0.04
+
+private fun rerankDiverse(
+    scored: List<Pair<Double, Track>>,
+    count: Int,
+    maxTracksPerArtist: Int?,
+    contextTracks: List<Track>,
+    history: ListeningHistory,
+    now: Long,
+): List<Track> {
+    if (count <= 0 || scored.isEmpty()) return emptyList()
+    val sorted = scored.sortedBy { it.first }
+    val finiteDistances = sorted.map { it.first }.filter { it.isFinite() }.sorted()
+    val median = if (finiteDistances.isEmpty()) 0.0 else finiteDistances[finiteDistances.size / 2]
+    val penaltyScale = (abs(median) * 0.5).coerceAtLeast(1e-6)
+
+    val selectedIds = HashSet<Long>()
+    val selectedTracks = ArrayList<Track>(count)
+    val selectedArtists = HashSet<String>()
+    val selectedAlbums = HashSet<AlbumKey>()
+    val selectedGenreCounts = HashMap<String, Int>()
+    val artistCounts = HashMap<String, Int>()
+
+    fun addContext(track: Track, countArtist: Boolean) {
+        selectedArtists.addAll(track.artists)
+        track.albumKey?.let { selectedAlbums.add(it) }
+        track.genres.forEach { genre ->
+            selectedGenreCounts[genre] = (selectedGenreCounts[genre] ?: 0) + 1
+        }
+        if (countArtist) {
+            track.artists.forEach { artist ->
+                artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+            }
+        }
+    }
+    contextTracks.forEach { addContext(it, countArtist = false) }
+
+    while (selectedTracks.size < count) {
+        var bestIndex = -1
+        var bestScore = Double.POSITIVE_INFINITY
+        for (index in sorted.indices) {
+            val (baseDistance, track) = sorted[index]
+            if (track.id in selectedIds) continue
+            if (
+                maxTracksPerArtist != null &&
+                    track.artists.any { (artistCounts[it] ?: 0) >= maxTracksPerArtist }
+            ) {
+                continue
+            }
+            val penalty =
+                diversityPenalty(track, selectedArtists, selectedAlbums, selectedGenreCounts) +
+                    personalizationPenalty(history.entries[track.id], now)
+            val score = baseDistance + penaltyScale * penalty
+            if (bestIndex == -1 || score < bestScore) {
+                bestIndex = index
+                bestScore = score
+            }
+        }
+        if (bestIndex == -1) break
+        val track = sorted[bestIndex].second
+        selectedIds.add(track.id)
+        selectedTracks.add(track)
+        addContext(track, countArtist = true)
+    }
+    return selectedTracks
+}
+
+private fun diversityPenalty(
+    track: Track,
+    selectedArtists: Set<String>,
+    selectedAlbums: Set<AlbumKey>,
+    selectedGenreCounts: Map<String, Int>,
+): Double {
+    if (selectedArtists.isEmpty() && selectedAlbums.isEmpty() && selectedGenreCounts.isEmpty()) {
+        return 0.0
+    }
+    var penalty = 0.0
+    if (track.artists.any { it in selectedArtists }) penalty += DIVERSITY_ARTIST_PENALTY
+    val album = track.albumKey
+    if (album != null && album in selectedAlbums) penalty += DIVERSITY_ALBUM_PENALTY
+    if (track.genres.isNotEmpty()) {
+        val shared =
+            track.genres
+                .sumOf { selectedGenreCounts[it] ?: 0 }
+                .coerceAtMost(DIVERSITY_MAX_SHARED_GENRES)
+        penalty += shared * DIVERSITY_GENRE_PENALTY
+    }
+    return penalty
+}
+
+private fun personalizationPenalty(stats: TrackListeningStats?, now: Long): Double {
+    if (stats == null) return 0.0
+    var penalty = 0.0
+    if (
+        stats.lastPlayedAt > 0 &&
+            now >= stats.lastPlayedAt &&
+            now - stats.lastPlayedAt < RECENT_PLAY_COOLDOWN_MILLIS
+    ) {
+        penalty += RECENT_PLAY_PENALTY
+    }
+    if (stats.skipCount > 0) {
+        val attempts = stats.playCount + stats.skipCount
+        penalty += stats.skipCount.toDouble() / attempts.coerceAtLeast(1) * SKIP_RATE_PENALTY
+    }
+    penalty -= minOf(stats.playCount, 10) * PLAY_COUNT_BONUS
+    return penalty
 }

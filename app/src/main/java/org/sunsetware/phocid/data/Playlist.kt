@@ -96,6 +96,7 @@ val SpecialPlaylistLookup = SpecialPlaylist.entries.associateBy { it.key }
 
 private const val DAILY_MIX_DEBOUNCE_MILLIS = 2000L
 private const val DAILY_MIX_SEED_COUNT = 4
+private const val DAILY_MIX_RECENT_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000
 
 @Stable
 class PlaylistManager(
@@ -104,6 +105,7 @@ class PlaylistManager(
     private val preferences: StateFlow<Preferences>,
     private val libraryIndex: StateFlow<LibraryIndex>,
     private val analysisIndex: StateFlow<AnalysisIndex>,
+    private val listeningHistory: StateFlow<ListeningHistory>,
 ) : AutoCloseable {
     private lateinit var _playlists: MutableStateFlow<Map<UUID, Playlist>>
     lateinit var playlists: StateFlow<Map<UUID, RealizedPlaylist>>
@@ -179,28 +181,36 @@ class PlaylistManager(
                             }
                             return@collect
                         }
+                        val library = libraryIndex.value
+                        val history = listeningHistory.value
+                        val now = System.currentTimeMillis()
                         val favorites =
                             playlists.value[SpecialPlaylist.FAVORITES.key]?.validTracks.orEmpty()
-                        if (favorites.isEmpty()) {
+                        val seeds =
+                            selectDailyMixSeeds(
+                                favorites,
+                                library,
+                                history,
+                                now,
+                                key.epochDay,
+                                key.restockToken,
+                            )
+                        if (seeds.isEmpty()) {
                             updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
                                 it.copy(entries = emptyList())
                             }
                             return@collect
                         }
-                        // Deterministic per day so the playlist only changes once a day, and on a
-                        // manual restock that bumps the token.
-                        val rng = Random(dailyMixSeed(key.epochDay, key.restockToken))
-                        val seedCount =
-                            minOf(DAILY_MIX_SEED_COUNT, favorites.size - 1).coerceAtLeast(1)
-                        val seeds = favorites.shuffled(rng).take(seedCount)
                         val tracks =
                             seeds +
                                 recommendFromSeeds(
                                     seeds,
-                                    libraryIndex.value,
+                                    library,
                                     analysisIndex.value,
                                     count = key.count,
                                     metric = key.metric,
+                                    history = history,
+                                    now = now,
                                 )
                         val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
                         updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
@@ -521,6 +531,66 @@ class PlaylistManager(
 
     private fun dailyMixSeed(epochDay: Long, restockToken: Int): Long {
         return epochDay * 31 + restockToken
+    }
+
+    /**
+     * Picks deterministic Daily mix seeds from favorites and recent listening history. Favorites
+     * and heavily played tracks get more weight, while skipped tracks get less. Using recent
+     * history means the mix can personalize even before the user has favorited many tracks.
+     */
+    private fun selectDailyMixSeeds(
+        favorites: List<Track>,
+        library: LibraryIndex,
+        history: ListeningHistory,
+        now: Long,
+        epochDay: Long,
+        restockToken: Int,
+    ): List<Track> {
+        val candidates = LinkedHashMap<Long, Track>()
+        favorites.forEach { candidates[it.id] = it }
+        val favoriteIds = favorites.map { it.id }.toSet()
+        history.entries.forEach { (id, stats) ->
+            if (stats.lastPlayedAt > 0 && stats.playCount > 0) {
+                library.tracks[id]?.let { candidates.putIfAbsent(id, it) }
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        val weighted =
+            candidates.values.map { track ->
+                val stats = history.entries[track.id]
+                var weight = if (track.id in favoriteIds) 2.0 else 0.5
+                if (stats != null) {
+                    weight += minOf(stats.playCount, 20) * 0.25
+                    weight -= minOf(stats.skipCount, 10) * 0.2
+                    if (
+                        stats.lastPlayedAt > 0 &&
+                            now >= stats.lastPlayedAt &&
+                            now - stats.lastPlayedAt < DAILY_MIX_RECENT_WINDOW_MILLIS
+                    ) {
+                        weight += 0.75
+                    }
+                }
+                track to weight.coerceAtLeast(0.1)
+            }
+
+        val rng = Random(dailyMixSeed(epochDay, restockToken))
+        val pool = weighted.toMutableList()
+        val seeds = mutableListOf<Track>()
+        repeat(minOf(DAILY_MIX_SEED_COUNT, pool.size)) {
+            val total = pool.sumOf { it.second }
+            var target = rng.nextDouble() * total
+            var selectedIndex = pool.indices.last
+            for (index in pool.indices) {
+                target -= pool[index].second
+                if (target <= 0.0) {
+                    selectedIndex = index
+                    break
+                }
+            }
+            seeds += pool.removeAt(selectedIndex).first
+        }
+        return seeds
     }
 
     fun toggleFavorite(track: Track) {
