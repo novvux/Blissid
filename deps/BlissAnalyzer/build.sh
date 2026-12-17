@@ -14,9 +14,30 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if [[ -z "${ANDROID_NDK_HOME:-}" && -n "${ANDROID_HOME:-}" ]]; then
-    export ANDROID_NDK_HOME=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort | tail -n 1 || true)
+# Resolve the Android SDK from the environment, local.properties, or the default location.
+if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
+    sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    if [[ -z "$sdk_dir" && -f ../../local.properties ]]; then
+        sdk_dir=$(sed -n 's/^sdk\.dir=//p' ../../local.properties | tail -n 1)
+    fi
+    if [[ -z "$sdk_dir" && -d "$HOME/Android/Sdk" ]]; then
+        sdk_dir="$HOME/Android/Sdk"
+    fi
+    if [[ -n "$sdk_dir" && -d "$sdk_dir/ndk" ]]; then
+        export ANDROID_NDK_HOME=$(
+            find "$sdk_dir/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null |
+                sort -V |
+                tail -n 1 || true
+        )
+    fi
 fi
+
+if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "${ANDROID_NDK_HOME}" ]]; then
+    echo "error: Android NDK not found." >&2
+    echo "Install an NDK or set ANDROID_NDK_HOME to its root directory (e.g. $HOME/Android/Sdk/ndk/r27c)." >&2
+    exit 1
+fi
+echo "Using Android NDK: ${ANDROID_NDK_HOME}"
 
 export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic"
 
