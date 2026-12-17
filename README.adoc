@@ -8,10 +8,8 @@ image:metadata/en-US/images/phoneScreenshots/02-screenshot-home-folders.png[Scre
 image:metadata/en-US/images/phoneScreenshots/03-screenshot-search.png[Screenshot,15%]
 image:metadata/en-US/images/phoneScreenshots/04-screenshot-player.png[Screenshot,15%]
 
-Fork of Phocid offline music player to include bliss-rs, a library for nuilding recommendation system.
+Fork of Phocid offline music player to include local recommendation system, built on bliss-rs.
 Still fully offline, but now 50% vibe-coded!
-
-This project aims to be a replacement with personal tweaks for the now-defunct https://github.com/kabouzeid/Phonograph[Phonograph] music player, but has no connections with it.
 
 == Help & FAQ
 
@@ -23,9 +21,10 @@ If your problem is not covered by this page, you can create an https://github.co
 
 * Local recommendation system.
 +
-Indexing all local tracks is very cpu hungry, so it takes 40 min for 8000 tracks on Snapdragon 8 Elite.
+Indexing all local tracks is very cpu hungry, so it takes 40 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
 * Different recommendation generation algorithms (Euclidean, Cosine, Jacobi and Artist blend)
 * Daily generated mix from your favorite music
+* Interface optimizations for less battery usage
 
 == Features
 
@@ -148,11 +147,13 @@ I don't accept donations.
 
 === Translators
 
+* I could use AI to translate all new strings, but I don't trust unchecked AI traslations.
+
 * de: https://github.com/Omega-3-4-5[Omega-3-4-5], https://github.com/phoenixr-codes[phoenixr-codes]
 * es: https://github.com/AlejandroMoc[AlejandroMoc]
 * fr: https://github.com/HermitCyclop[HermitCyclop]
 * pt-BR: https://github.com/MateusRodCosta[MateusRodCosta]
-* ru: https://github.com/yurtpage[yurtpage]
+* ru: https://github.com/yurtpage[yurtpage] and me
 * zh-Hant: https://github.com/kisaragi-hiu[kisaragi-hiu]
 
 === Third-party code
