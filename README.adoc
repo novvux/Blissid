@@ -21,9 +21,11 @@ If your problem is not covered by this page, you can create an https://github.co
 
 * Local recommendation system.
 +
-Indexing all local tracks is very cpu hungry, so it takes 40 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
+Indexing all local tracks is very cpu hungry, so it takes 10 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
 * Different recommendation generation algorithms (Euclidean, Cosine, Jacobi and Artist blend)
 * Daily generated mix from your favorite music
+* Statistics for extra accuracy
+* Recents playlist for quick rewind
 * Interface optimizations for less battery usage
 
 == Features
