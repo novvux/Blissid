@@ -857,9 +857,7 @@ private val Recommendations =
             ),
             Item.Toggle(
                 title = { Strings[R.string.preferences_recommendation_bliss_analysis] },
-                subtitle = {
-                    Strings[R.string.preferences_recommendation_bliss_analysis_subtitle]
-                },
+                subtitle = { null },
                 icon = Icons.Filled.GraphicEq,
                 value = { it.blissAnalysisEnabled },
                 onSetValue = { preferences, new ->
