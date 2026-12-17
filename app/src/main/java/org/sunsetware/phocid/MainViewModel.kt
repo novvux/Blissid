@@ -52,6 +52,12 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
     val playlistManager
         get() = GlobalData.playlistManager
 
+    val listeningHistory
+        get() = GlobalData.listeningHistory
+
+    val analysisIndex
+        get() = GlobalData.analysisIndex
+
     val lyricsCache = AtomicReference(null as Pair<Long, Lyrics>?)
     val carouselArtworkCache = ArtworkCache(viewModelScope, 4)
     val playlistIoDirectory = MutableStateFlow(null as Uri?)

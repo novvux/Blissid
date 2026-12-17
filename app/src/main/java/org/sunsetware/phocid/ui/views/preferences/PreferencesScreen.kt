@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.ShapeLine
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ShuffleOn
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.SpaceDashboard
@@ -124,6 +125,7 @@ import java.nio.charset.Charset
 import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,10 +140,13 @@ import org.sunsetware.phocid.MainViewModel
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.TopLevelScreen
 import org.sunsetware.phocid.UiManager
+import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.ArtworkColorPreference
 import org.sunsetware.phocid.data.DarkThemePreference
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.HighResArtworkPreference
+import org.sunsetware.phocid.data.LibraryIndex
+import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.LyricsDisplayPreference
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.Preferences
@@ -150,6 +155,7 @@ import org.sunsetware.phocid.data.RecommendationMetric
 import org.sunsetware.phocid.data.ShapePreference
 import org.sunsetware.phocid.data.TabStylePreference
 import org.sunsetware.phocid.globals.Strings
+import org.sunsetware.phocid.globals.format
 import org.sunsetware.phocid.ui.components.Scrollbar
 import org.sunsetware.phocid.ui.components.UtilityListItem
 import org.sunsetware.phocid.ui.components.UtilityListItemWithCustomSubtitle
@@ -175,6 +181,7 @@ object PreferencesScreen : TopLevelScreen() {
             Playback,
             Recommendations,
             Indexing,
+            Statistics,
             Miscellaneous,
             About,
         )
@@ -239,6 +246,9 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
         val context = LocalContext.current
         val coroutineScope = rememberCoroutineScope()
         val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+        val listeningHistory by viewModel.listeningHistory.collectAsStateWithLifecycle()
+        val libraryIndex by viewModel.libraryIndex.collectAsStateWithLifecycle()
+        val analysisIndex by viewModel.analysisIndex.collectAsStateWithLifecycle()
         val filteredTrackCount by
             remember(viewModel, coroutineScope) {
                     viewModel.unfilteredTrackIndex.combine(
@@ -275,6 +285,9 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                 logcatDumpPath,
                 imagesPermissionState,
                 partialImagesPermissionState,
+                listeningHistory,
+                libraryIndex,
+                analysisIndex,
             )
 
         Scaffold(
@@ -887,6 +900,56 @@ private val Recommendations =
         ),
     )
 
+private val Statistics =
+    Page(
+        R.string.preferences_statistics,
+        Icons.Filled.BarChart,
+        listOf(
+            Item.NonInteractive(
+                title = { Strings[R.string.preferences_statistics_tracks_played] },
+                subtitle = {
+                    listeningHistory.entries.values.count { it.playCount > 0 }.toString()
+                },
+                icon = Icons.Filled.GraphicEq,
+            ),
+            Item.NonInteractive(
+                title = { Strings[R.string.preferences_statistics_total_plays] },
+                subtitle = { listeningHistory.entries.values.sumOf { it.playCount }.toString() },
+                icon = Icons.Filled.PlayArrow,
+            ),
+            Item.NonInteractive(
+                title = { Strings[R.string.preferences_statistics_total_skips] },
+                subtitle = { listeningHistory.entries.values.sumOf { it.skipCount }.toString() },
+                icon = Icons.Filled.SkipNext,
+            ),
+            Item.NonInteractive(
+                title = { Strings[R.string.preferences_statistics_listening_time] },
+                subtitle = {
+                    var totalMs = 0L
+                    for ((id, stats) in listeningHistory.entries) {
+                        totalMs +=
+                            (libraryIndex.tracks[id]?.duration?.inWholeMilliseconds ?: 0L) *
+                                stats.playCount
+                    }
+                    totalMs.milliseconds.format()
+                },
+                icon = Icons.Filled.HourglassFull,
+            ),
+            Item.NonInteractive(
+                title = { Strings[R.string.preferences_statistics_analyzed_tracks] },
+                subtitle = {
+                    val total = libraryIndex.tracks.size
+                    val analyzed =
+                        analysisIndex.entries.values.count { entry ->
+                            entry.features != null && libraryIndex.tracks.containsKey(entry.id)
+                        }
+                    "$analyzed / $total"
+                },
+                icon = Icons.Filled.GraphicEq,
+            ),
+        ),
+    )
+
 private val Indexing =
     Page(
         R.string.preferences_indexing,
@@ -1219,6 +1282,9 @@ private data class PreferencesScreenContext(
     val logcatDumpPath: String?,
     val imagesPermissionState: PermissionState?,
     val partialImagesPermissionState: PermissionState?,
+    val listeningHistory: ListeningHistory,
+    val libraryIndex: LibraryIndex,
+    val analysisIndex: AnalysisIndex,
 )
 
 private data class Page(val stringId: Int, val icon: ImageVector, val items: List<Item>)

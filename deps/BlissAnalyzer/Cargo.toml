@@ -18,4 +18,7 @@ libc = "0.2"
 [build-dependencies]
 
 [profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
 strip = true

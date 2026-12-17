@@ -134,6 +134,12 @@
     <string name="playlist_special_favorites">Favorites</string>
     <string name="preferences">Preferences</string>
     <string name="preferences_recommendations">Recommendations</string>
+    <string name="preferences_statistics">Statistics</string>
+    <string name="preferences_statistics_analyzed_tracks">Analyzed tracks</string>
+    <string name="preferences_statistics_listening_time">Listening time</string>
+    <string name="preferences_statistics_total_plays">Total plays</string>
+    <string name="preferences_statistics_total_skips">Total skips</string>
+    <string name="preferences_statistics_tracks_played">Tracks played</string>
     <string name="preferences_recommendation_metric">Recommendation metric</string>
     <string name="recommendation_metric_euclidean">Euclidean</string>
     <string name="recommendation_metric_cosine">Cosine</string>
@@ -143,6 +149,7 @@
     <string name="preferences_recommendation_prefer_different_artists">Prefer different artists</string>
     <string name="preferences_recommendation_prefer_different_artists_subtitle">Avoid repeats from the same artists</string>
     <string name="playlist_special_daily_mix">Daily mix</string>
+    <string name="playlist_special_recent">Recently played</string>
     <string name="preferences_recommendation_bliss_analysis">Enable recommendations</string>
     <string name="preferences_recommendation_daily_mix">Daily mix</string>
     <string name="preferences_recommendation_daily_mix_subtitle">A unique playlist generated once a day from your liked tracks.</string>

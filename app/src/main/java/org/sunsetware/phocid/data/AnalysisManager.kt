@@ -1,5 +1,6 @@
 package org.sunsetware.phocid.data
 
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -48,6 +49,40 @@ import org.sunsetware.phocid.utils.icuFormat
 
 private const val ANALYSIS_BATCH_SIZE = 32
 private const val ANALYSIS_PROGRESS_UPDATE_INTERVAL = 4
+private const val ANALYSIS_CAP_SECONDS = 90
+private const val MAX_PLATFORM_DECODE_FAILURES = 3
+
+/** Picks worker count from CPU topology/RAM: 1 on low-end, 2 on mid-range, 4 on flagship. */
+private fun detectAnalysisWorkerCount(context: Context): Int {
+    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    val activityManager = context.getSystemService(ActivityManager::class.java)
+    if (activityManager?.isLowRamDevice == true) return 1
+    val maxFreqKHz = detectMaxCpuFrequencyKHz()
+    val desired =
+        when {
+            cores <= 2 -> 1
+            maxFreqKHz >= 3_000_000 -> 4
+            else -> 2
+        }
+    return desired.coerceIn(1, cores)
+}
+
+private fun detectMaxCpuFrequencyKHz(): Long {
+    return try {
+        val cpuDir = File("/sys/devices/system/cpu")
+        cpuDir
+            .listFiles()
+            ?.asSequence()
+            ?.filter { it.isDirectory && it.name.matches(Regex("cpu[0-9]+")) }
+            ?.mapNotNull { dir ->
+                val freqFile = File(dir, "cpufreq/cpuinfo_max_freq")
+                if (freqFile.isFile) freqFile.readText().trim().toLongOrNull() else null
+            }
+            ?.maxOrNull() ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+}
 
 class AnalysisManager(context: Context, private val coroutineScope: CoroutineScope) :
     AutoCloseable {
@@ -68,8 +103,9 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
     }
 
     private val powerManager = context.getSystemService(PowerManager::class.java)
+    private val analysisWorkerCount = detectAnalysisWorkerCount(context)
     private val analysisDispatcher =
-        Executors.newFixedThreadPool(2) { runnable ->
+        Executors.newFixedThreadPool(analysisWorkerCount) { runnable ->
                 Thread(runnable, "bliss-analysis").apply {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 }
@@ -94,6 +130,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
         PowerManager.OnThermalStatusChangedListener { gateTriggers.update { it + 1 } }
 
     fun initialize() {
+        Log.d("Phocid", "Analysis pipeline starting with $analysisWorkerCount workers")
         ContextCompat.registerReceiver(
             context,
             powerSaveReceiver,
@@ -187,117 +224,227 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
     private suspend fun analyzeWorker() {
         try {
             withContext(analysisDispatcher) {
-                while (currentCoroutineContext().isActive) {
-                    if (!canAnalyzeNow()) break
+                var platformDecoder: AudioSamplesDecoder? = null
+                val decoderMutex = Mutex()
+                var platformDecodeFailures = 0
+                try {
+                    while (currentCoroutineContext().isActive) {
+                        if (!canAnalyzeNow()) break
 
-                    val trackIndex = GlobalData.unfilteredTrackIndex.value
-                    val known = GlobalData.analysisIndex.value.entries
-                    val pending =
-                        trackIndex.tracks.values.filter {
-                            val entry = known[it.id]
-                            entry == null ||
-                                entry.version != it.version ||
-                                (entry.features == null && !entry.failed)
-                        }
-                    if (pending.isEmpty()) break
-
-                    val processed = AtomicInteger(0)
-                    _progress.update { 0 to pending.size }
-                    val mimeByTrack = queryTrackInfo()
-                    val cacheDir = File(context.cacheDir, "analysis").apply { mkdirs() }
-                    val pendingResults = HashMap<Long, AnalysisEntry>()
-
-                    fun flushResults() {
-                        if (pendingResults.isEmpty()) return
-                        val entries = HashMap(pendingResults)
-                        GlobalData.analysisIndex.update { index ->
-                            index.copy(entries = index.entries + entries)
-                        }
-                        pendingResults.clear()
-                    }
-
-                    try {
-                        coroutineScope {
-                            val channel = Channel<Track>(Channel.UNLIMITED)
-                            val producer = launch {
-                                pending.forEach { channel.send(it) }
-                                channel.close()
+                        val trackIndex = GlobalData.unfilteredTrackIndex.value
+                        val known = GlobalData.analysisIndex.value.entries
+                        val pending =
+                            trackIndex.tracks.values.filter {
+                                val entry = known[it.id]
+                                entry == null ||
+                                    entry.version != it.version ||
+                                    (entry.features == null && !entry.failed)
                             }
-                            val worker = launch {
-                                for (track in channel) {
-                                    if (!isActive) break
-                                    if (!canAnalyzeNow()) break
-                                    yield()
-                                    val trackInfo = mimeByTrack[track.id] ?: Triple("", "", "")
-                                    val start = System.nanoTime()
-                                    val (result, error) =
-                                        withTimeout(120_000L) {
-                                            var resolved: Resolved? = null
-                                            try {
-                                                resolved =
-                                                    resolveFile(
+                        if (pending.isEmpty()) break
+
+                        val processed = AtomicInteger(0)
+                        _progress.update { 0 to pending.size }
+                        val mimeByTrack = queryTrackInfo()
+                        val cacheDir = File(context.cacheDir, "analysis").apply { mkdirs() }
+                        val pendingResults = HashMap<Long, AnalysisEntry>()
+                        val resultsLock = Any()
+
+                        fun flushResults() {
+                            val entries =
+                                synchronized(resultsLock) {
+                                    if (pendingResults.isEmpty()) return
+                                    val copy = HashMap(pendingResults)
+                                    pendingResults.clear()
+                                    copy
+                                }
+                            GlobalData.analysisIndex.update { index ->
+                                index.copy(entries = index.entries + entries)
+                            }
+                        }
+
+                        fun recordResult(entry: AnalysisEntry) {
+                            val shouldFlush =
+                                synchronized(resultsLock) {
+                                    pendingResults[entry.id] = entry
+                                    pendingResults.size >= ANALYSIS_BATCH_SIZE
+                                }
+                            if (shouldFlush) flushResults()
+                        }
+
+                        try {
+                            coroutineScope {
+                                val channel = Channel<Track>(Channel.UNLIMITED)
+                                val producer = launch {
+                                    pending.forEach { channel.send(it) }
+                                    channel.close()
+                                }
+                                val workers =
+                                    (0 until analysisWorkerCount).map {
+                                        launch {
+                                            for (track in channel) {
+                                                if (!isActive) break
+                                                if (!canAnalyzeNow()) break
+                                                yield()
+                                                val trackInfo = mimeByTrack[track.id] ?: Triple("", "", "")
+                                                val start = System.nanoTime()
+                                                var resolveMs = 0L
+                                                var analysisMs = 0L
+                                                var method = "none"
+                                                val (result, error) =
+                                                    withTimeout(120_000L) {
+                                                        var resolved: Resolved? = null
+                                                        val resolveStart = System.nanoTime()
+                                                        try {
+                                                            resolved =
+                                                                resolveFile(
+                                                                    track.id,
+                                                                    trackInfo.first,
+                                                                    trackInfo.second,
+                                                                    trackInfo.third,
+                                                                    cacheDir,
+                                                                )
+                                                        } catch (ex: CancellationException) {
+                                                            throw ex
+                                                        } catch (ex: Exception) {
+                                                            return@withTimeout (null to ex.message)
+                                                        } finally {
+                                                            resolveMs =
+                                                                (System.nanoTime() - resolveStart) /
+                                                                    1_000_000
+                                                        }
+                                                        if (resolved == null)
+                                                            return@withTimeout (null to "no file")
+                                                        try {
+                                                            val isOpus = sniffOpus(resolved.file)
+                                                            var features: FloatArray? = null
+                                                            // Platform MediaCodec decoding is faster on
+                                                            // devices with hardware decoders, but is
+                                                            // unreliable (especially under churn), so
+                                                            // fall back to the native decoder after a
+                                                            // few failures.
+                                                            if (!isOpus) {
+                                                                val samples =
+                                                                    decoderMutex.withLock {
+                                                                        if (
+                                                                            platformDecodeFailures >=
+                                                                                MAX_PLATFORM_DECODE_FAILURES
+                                                                        ) {
+                                                                            null
+                                                                        } else {
+                                                                            val decoder =
+                                                                                platformDecoder
+                                                                                    ?: runCatching {
+                                                                                            AudioSamplesDecoder(
+                                                                                                context
+                                                                                            )
+                                                                                        }
+                                                                                        .getOrNull()
+                                                                                        ?.also {
+                                                                                            platformDecoder =
+                                                                                                it
+                                                                                        }
+                                                                            if (decoder == null) {
+                                                                                platformDecodeFailures =
+                                                                                    MAX_PLATFORM_DECODE_FAILURES
+                                                                                null
+                                                                            } else {
+                                                                                val decoded =
+                                                                                    runCatching {
+                                                                                            decoder.decodeFile(
+                                                                                                resolved.file
+                                                                                                    .absolutePath,
+                                                                                                ANALYSIS_CAP_SECONDS,
+                                                                                            )
+                                                                                        }
+                                                                                        .getOrNull()
+                                                                                if (decoded == null) {
+                                                                                    platformDecodeFailures++
+                                                                                } else {
+                                                                                    platformDecodeFailures =
+                                                                                        0
+                                                                                }
+                                                                                decoded
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                if (samples != null) {
+                                                                    val analysisStart =
+                                                                        System.nanoTime()
+                                                                    features =
+                                                                        BlissNative
+                                                                            .analyzeSamplesOrNull(
+                                                                                samples
+                                                                            )
+                                                                    analysisMs =
+                                                                        (System.nanoTime() -
+                                                                                analysisStart) /
+                                                                            1_000_000
+                                                                    if (features != null) {
+                                                                        method = "platform"
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (features == null) {
+                                                                val analysisStart = System.nanoTime()
+                                                                features =
+                                                                    BlissNative
+                                                                        .analyzeAudioFileOrNull(
+                                                                            resolved.file.absolutePath,
+                                                                            isOpus,
+                                                                        )
+                                                                analysisMs =
+                                                                    (System.nanoTime() -
+                                                                            analysisStart) /
+                                                                        1_000_000
+                                                                method =
+                                                                    if (isOpus) "native-opus"
+                                                                    else "native"
+                                                            }
+                                                            features?.toList() to null
+                                                        } catch (ex: CancellationException) {
+                                                            throw ex
+                                                        } catch (ex: Exception) {
+                                                            null to ex.message
+                                                        } finally {
+                                                            if (resolved.owned) resolved.file.delete()
+                                                        }
+                                                    }
+                                                val features = result
+                                                val failed = features == null
+                                                recordResult(
+                                                    AnalysisEntry(
                                                         track.id,
-                                                        trackInfo.first,
-                                                        trackInfo.second,
-                                                        trackInfo.third,
-                                                        cacheDir,
+                                                        track.version,
+                                                        features,
+                                                        failed = failed,
                                                     )
-                                            } catch (ex: CancellationException) {
-                                                throw ex
-                                            } catch (ex: Exception) {
-                                                return@withTimeout (null to ex.message)
-                                            }
-                                            if (resolved == null)
-                                                return@withTimeout (null to "no file")
-                                            try {
-                                                val isOpus = sniffOpus(resolved.file)
-                                                val features =
-                                                    BlissNative.analyzeAudioFileOrNull(
-                                                        resolved.file.absolutePath,
-                                                        isOpus,
-                                                    )
-                                                features?.toList() to null
-                                            } catch (ex: CancellationException) {
-                                                throw ex
-                                            } catch (ex: Exception) {
-                                                null to ex.message
-                                            } finally {
-                                                if (resolved.owned) resolved.file.delete()
+                                                )
+                                                val totalMs = (System.nanoTime() - start) / 1_000_000
+                                                Log.d(
+                                                    "Phocid",
+                                                    "track ${track.id} total=${totalMs} resolve=${resolveMs} analysis=${analysisMs} method=$method result=${features?.size ?: "null"}${if (failed) " err=${error ?: "null"}" else ""}",
+                                                )
+                                                val count = processed.incrementAndGet()
+                                                if (
+                                                    count % ANALYSIS_PROGRESS_UPDATE_INTERVAL ==
+                                                        0 || count == pending.size
+                                                ) {
+                                                    _progress.update {
+                                                        count to (it?.second ?: pending.size)
+                                                    }
+                                                }
                                             }
                                         }
-                                    val features = result
-                                    val decodeMs = (System.nanoTime() - start) / 1_000_000
-                                    val failed = features == null
-                                    pendingResults[track.id] =
-                                        AnalysisEntry(
-                                            track.id,
-                                            track.version,
-                                            features,
-                                            failed = failed,
-                                        )
-                                    if (pendingResults.size >= ANALYSIS_BATCH_SIZE) {
-                                        flushResults()
                                     }
-                                    val totalMs = (System.nanoTime() - start) / 1_000_000
-                                    Log.d(
-                                        "Phocid",
-                                        "track ${track.id} total=${totalMs} copy=${decodeMs} result=${features?.size ?: "null"}${if (failed) " err=${error ?: "null"}" else ""}",
-                                    )
-                                    val count = processed.incrementAndGet()
-                                    if (
-                                        count % ANALYSIS_PROGRESS_UPDATE_INTERVAL == 0 ||
-                                            count == pending.size
-                                    ) {
-                                        _progress.update { count to (it?.second ?: pending.size) }
-                                    }
-                                }
+                                workers.forEach { it.join() }
+                                producer.join()
                             }
-                            worker.join()
-                            producer.join()
+                        } finally {
+                            flushResults()
                         }
-                    } finally {
-                        flushResults()
                     }
+                } finally {
+                    platformDecoder?.close()
                 }
             }
         } finally {

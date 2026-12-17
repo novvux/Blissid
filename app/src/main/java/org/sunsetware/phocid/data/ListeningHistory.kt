@@ -35,6 +35,16 @@ data class ListeningHistory(
         }
     }
 
+    /** Marks a track as recently played as soon as playback starts. */
+    fun markRecentlyPlayed(
+        trackId: Long,
+        timestamp: Long = System.currentTimeMillis(),
+    ): ListeningHistory {
+        val existing = entries[trackId]
+        if (existing != null && existing.lastPlayedAt >= timestamp) return this
+        return update(trackId) { stats -> stats.copy(lastPlayedAt = timestamp) }
+    }
+
     private fun update(trackId: Long, transform: (TrackListeningStats) -> TrackListeningStats): ListeningHistory {
         val updated = entries.toMutableMap()
         updated[trackId] = transform(updated[trackId] ?: TrackListeningStats())

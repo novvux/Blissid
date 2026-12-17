@@ -27,24 +27,39 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
     private val codecInfo = MediaCodec.BufferInfo()
 
     fun decode(uri: Uri, capSeconds: Int = 90): MonoAudioSamples? {
-        var audioFormat: MediaFormat? = null
-        try {
+        return try {
             extractor.setDataSource(context, uri, null)
-            audioFormat = selectAudioTrack()
+            decodeConfigured(uri.toString(), capSeconds)
         } catch (ex: Exception) {
             Log.w("Phocid", "Can't open $uri", ex)
-            return null
+            null
         }
-        val format = audioFormat
-            ?: run {
-                Log.w("Phocid", "No audio track in $uri")
-                return null
-            }
-        val mime = format.getString(MediaFormat.KEY_MIME)
-            ?: run {
-                Log.w("Phocid", "No mime for $uri")
-                return null
-            }
+    }
+
+    /** Decodes a regular file path, e.g. a cached MediaStore copy or direct track path. */
+    fun decodeFile(path: String, capSeconds: Int = 90): MonoAudioSamples? {
+        return try {
+            extractor.setDataSource(path)
+            decodeConfigured(path, capSeconds)
+        } catch (ex: Exception) {
+            Log.w("Phocid", "Can't open $path", ex)
+            null
+        }
+    }
+
+    private fun decodeConfigured(label: String, capSeconds: Int): MonoAudioSamples? {
+        val format =
+            selectAudioTrack()
+                ?: run {
+                    Log.w("Phocid", "No audio track in $label")
+                    return null
+                }
+        val mime =
+            format.getString(MediaFormat.KEY_MIME)
+                ?: run {
+                    Log.w("Phocid", "No mime for $label")
+                    return null
+                }
         return try {
             if (codecMime != mime) {
                 runCatching { codec?.stop() }
@@ -62,7 +77,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
             }
             decodeLoop(capSeconds)
         } catch (ex: Exception) {
-            Log.e("Phocid", "MediaCodec failed for $uri", ex)
+            Log.e("Phocid", "MediaCodec failed for $label", ex)
             null
         }
     }

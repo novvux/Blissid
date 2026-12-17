@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
@@ -83,10 +84,17 @@ enum class SpecialPlaylist(
         Icons.Outlined.FavoriteBorder,
         Color(0xffd2849c),
     ),
+    RECENT(
+        UUID.fromString("00000000-0000-8000-8000-000000000002"),
+        R.string.playlist_special_recent,
+        1,
+        Icons.Outlined.History,
+        Color(0xff7fc8a9),
+    ),
     DAILY_MIX(
         UUID.fromString("00000000-0000-8000-8000-000000000001"),
         R.string.playlist_special_daily_mix,
-        1,
+        2,
         Icons.AutoMirrored.Outlined.QueueMusic,
         Color(0xff7f9cf5),
     ),
@@ -95,6 +103,7 @@ enum class SpecialPlaylist(
 val SpecialPlaylistLookup = SpecialPlaylist.entries.associateBy { it.key }
 
 private const val DAILY_MIX_DEBOUNCE_MILLIS = 2000L
+private const val RECENT_PLAYLIST_LIMIT = 100
 private const val DAILY_MIX_SEED_COUNT = 4
 private const val DAILY_MIX_RECENT_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000
 
@@ -112,6 +121,7 @@ class PlaylistManager(
     private lateinit var saveManager: SaveManager<Map<String, Playlist>>
     private lateinit var syncJob: Job
     private lateinit var dailyMixJob: Job
+    private lateinit var recentJob: Job
     private lateinit var shortcutJob: Job
 
     private val syncMutex = Mutex()
@@ -120,14 +130,18 @@ class PlaylistManager(
     val syncLog = _syncLog.asStateFlow()
 
     fun initialize() {
-        _playlists =
-            MutableStateFlow(
-                loadCbor<Map<String, Playlist>>(context, PLAYLISTS_FILE_NAME, false)?.mapKeys {
-                    UUID.fromString(it.key)
-                } ?: mapOf(
+        val loadedPlaylists =
+            loadCbor<Map<String, Playlist>>(context, PLAYLISTS_FILE_NAME, false)
+                ?.mapKeys { UUID.fromString(it.key) }
+                ?: mapOf(
                     SpecialPlaylist.FAVORITES.key to Playlist(""),
                     SpecialPlaylist.DAILY_MIX.key to Playlist(""),
-                ),
+                )
+        _playlists =
+            MutableStateFlow(
+                loadedPlaylists.toMutableMap().apply {
+                    putIfAbsent(SpecialPlaylist.RECENT.key, Playlist(""))
+                }
             )
         playlists =
             _playlists.combine(
@@ -221,6 +235,34 @@ class PlaylistManager(
                         }
                     }
             }
+        recentJob = coroutineScope.launch {
+            listeningHistory
+                .combine(coroutineScope, libraryIndex) { history, library -> history to library }
+                .collect { (history, library) ->
+                    val recentPaths =
+                        history.entries
+                            .asSequence()
+                            .filter { it.value.lastPlayedAt > 0 }
+                            .sortedByDescending { it.value.lastPlayedAt }
+                            .mapNotNull { (id, _) -> library.tracks[id]?.path }
+                            .distinct()
+                            .take(RECENT_PLAYLIST_LIMIT)
+                            .toList()
+                    val currentPaths =
+                        _playlists.value[SpecialPlaylist.RECENT.key]?.entries?.map { it.path }
+                            .orEmpty()
+                    if (currentPaths != recentPaths) {
+                        updatePlaylist(SpecialPlaylist.RECENT.key, setSyncPending = false) {
+                            it.copy(
+                                entries =
+                                    recentPaths.map { path ->
+                                        PlaylistEntry(UUID.randomUUID(), path)
+                                    }
+                            )
+                        }
+                    }
+                }
+        }
         shortcutJob = coroutineScope.launch {
             playlists
                 .combine(
@@ -284,6 +326,7 @@ class PlaylistManager(
         saveManager.close()
         syncJob.cancel()
         shortcutJob.cancel()
+        recentJob.cancel()
         dailyMixJob.cancel()
     }
 

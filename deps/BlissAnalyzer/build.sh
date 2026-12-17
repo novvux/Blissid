@@ -18,6 +18,8 @@ if [[ -z "${ANDROID_NDK_HOME:-}" && -n "${ANDROID_HOME:-}" ]]; then
     export ANDROID_NDK_HOME=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort | tail -n 1 || true)
 fi
 
+export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic"
+
 cargo ndk \
     -t arm64-v8a \
     -t armeabi-v7a \

@@ -81,6 +81,7 @@ class PlaybackService : MediaLibraryService() {
     private var listeningTrackId: Long? = null
     private var listeningTrackStartedAt = 0L
     private var listeningTrackPlayedMs = 0L
+    private var listeningTrackMarkedRecent = false
     @Volatile private var reshuffleOnRepeat = false
     @Volatile private var defaultShuffleModeTrack = DefaultShuffleMode.KEEP_CURRENT
     @Volatile private var defaultShuffleModeList = DefaultShuffleMode.KEEP_CURRENT
@@ -242,9 +243,18 @@ class PlaybackService : MediaLibraryService() {
             listeningTrackId = trackId
             listeningTrackPlayedMs = 0L
             listeningTrackStartedAt = 0L
+            listeningTrackMarkedRecent = false
         }
-        if (player.isPlaying && listeningTrackStartedAt == 0L) {
-            listeningTrackStartedAt = SystemClock.elapsedRealtime()
+        if (player.isPlaying) {
+            if (listeningTrackStartedAt == 0L) {
+                listeningTrackStartedAt = SystemClock.elapsedRealtime()
+            }
+            if (!listeningTrackMarkedRecent && trackId != null) {
+                listeningTrackMarkedRecent = true
+                GlobalData.listeningHistory.update { history ->
+                    history.markRecentlyPlayed(trackId, System.currentTimeMillis())
+                }
+            }
         }
     }
 
