@@ -59,6 +59,10 @@ data class Preferences(
     val radioPreferDifferentArtists: Boolean = false,
     val dailyMixEnabled: Boolean = true,
     val dailyMixRestockToken: Int = 0,
+    /** Whether the user has allowed bliss-rs to analyze audio files for recommendations. */
+    val blissAnalysisEnabled: Boolean = false,
+    /** Whether the user has already answered the first-run bliss-rs analysis prompt. */
+    val blissAnalysisPromptShown: Boolean = false,
     // Home screen
     val tabOrderAndVisibility: List<Pair<LibraryScreenTabType, Boolean>> =
         LibraryScreenTabType.entries.map { it to true },

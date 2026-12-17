@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.FormatColorReset
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HourglassFull
@@ -852,6 +853,20 @@ private val Recommendations =
                 value = { it.radioPreferDifferentArtists },
                 onSetValue = { preferences, new ->
                     preferences.copy(radioPreferDifferentArtists = new)
+                },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_bliss_analysis] },
+                subtitle = {
+                    Strings[R.string.preferences_recommendation_bliss_analysis_subtitle]
+                },
+                icon = Icons.Filled.GraphicEq,
+                value = { it.blissAnalysisEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(
+                        blissAnalysisEnabled = new,
+                        blissAnalysisPromptShown = true,
+                    )
                 },
             ),
             Item.Toggle(

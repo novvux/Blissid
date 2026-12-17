@@ -10,33 +10,36 @@ import androidx.compose.ui.window.DialogProperties
 import org.sunsetware.phocid.Dialog
 import org.sunsetware.phocid.MainViewModel
 import org.sunsetware.phocid.R
+import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.components.DialogBase
 
-/** Asks the user whether to index the library on first launch. */
+/** Asks the user whether to index the library with bliss-rs for recommendations. */
 @Stable
-class LibraryScanPromptDialog : Dialog() {
+class BlissAnalysisPromptDialog : Dialog() {
     @Composable
     override fun Compose(viewModel: MainViewModel) {
         DialogBase(
-            title = Strings[R.string.library_scan_prompt_title],
+            title = Strings[R.string.bliss_analysis_prompt_title],
             onConfirm = {
-                viewModel.updatePreferences { it.copy(libraryScanPromptShown = true) }
+                viewModel.updatePreferences {
+                    it.copy(blissAnalysisPromptShown = true, blissAnalysisEnabled = true)
+                }
                 viewModel.uiManager.closeDialog()
-                viewModel.scanLibrary(false)
+                GlobalData.analysisManager.requestAnalyze()
             },
             onDismiss = {
                 // Remember the choice so the prompt does not reappear on every launch. The user can
-                // still start a scan from Settings › Indexing.
-                viewModel.updatePreferences { it.copy(libraryScanPromptShown = true) }
+                // still enable analysis from Settings › Recommendations.
+                viewModel.updatePreferences { it.copy(blissAnalysisPromptShown = true) }
                 viewModel.uiManager.closeDialog()
             },
-            confirmText = Strings[R.string.library_scan_prompt_scan_now],
-            dismissText = Strings[R.string.library_scan_prompt_later],
+            confirmText = Strings[R.string.bliss_analysis_prompt_confirm],
+            dismissText = Strings[R.string.bliss_analysis_prompt_later],
             properties = DialogProperties(dismissOnClickOutside = false),
         ) {
             Text(
-                Strings[R.string.library_scan_prompt_body],
+                Strings[R.string.bliss_analysis_prompt_body],
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
         }

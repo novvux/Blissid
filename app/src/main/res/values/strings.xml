@@ -32,10 +32,10 @@
     <string name="duration_negative_hours_minutes_seconds">-{0, number, ::00}:{1, number, ::00}:{2, number, ::00}</string>
     <string name="duration_negative_minutes_seconds">-{0, number, ::00}:{1, number, ::00}</string>
     <string name="library_rescan">Rescan library</string>
-    <string name="library_scan_prompt_body">Your music needs to be indexed before you can browse and play it. You can scan now, or start a scan later in Settings › Indexing.</string>
-    <string name="library_scan_prompt_later">Later</string>
-    <string name="library_scan_prompt_scan_now">Scan now</string>
-    <string name="library_scan_prompt_title">Scan your library?</string>
+    <string name="bliss_analysis_prompt_body">Bliss-rs analyzes the audio files in your library to build the offline recommendation index. This is very CPU intensive and may take a long time, but it runs in the background and pauses during playback. You can change this later in Settings › Recommendations.</string>
+    <string name="bliss_analysis_prompt_confirm">Start indexing</string>
+    <string name="bliss_analysis_prompt_later">Not now</string>
+    <string name="bliss_analysis_prompt_title">Index your library with bliss-rs?</string>
     <string name="library_view_root_folder">View root folder of all tracks</string>
     <string name="list_empty">Empty</string>
     <string name="list_move_down">Move down</string>
@@ -143,6 +143,8 @@
     <string name="preferences_recommendation_prefer_different_artists">Prefer different artists</string>
     <string name="preferences_recommendation_prefer_different_artists_subtitle">Avoid repeats from the same artists</string>
     <string name="playlist_special_daily_mix">Daily mix</string>
+    <string name="preferences_recommendation_bliss_analysis">Analyze library with bliss-rs</string>
+    <string name="preferences_recommendation_bliss_analysis_subtitle">Builds the offline recommendation index from your audio files. Very CPU intensive; runs in the background when not playing.</string>
     <string name="preferences_recommendation_daily_mix">Daily mix</string>
     <string name="preferences_recommendation_daily_mix_subtitle">A unique playlist generated once a day from your liked tracks.</string>
     <string name="preferences_recommendation_daily_mix_restock">Restock now</string>

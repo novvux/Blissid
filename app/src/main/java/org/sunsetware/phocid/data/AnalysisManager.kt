@@ -121,7 +121,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
      * apps to save power or when the device is already thermally throttled.
      */
     private fun canAnalyzeNow(): Boolean {
-        if (!GlobalData.preferences.value.dailyMixEnabled) return false
+        if (!GlobalData.preferences.value.blissAnalysisEnabled) return false
         if (GlobalData.playerTransientState.value.isPlaying) return false
         if (powerManager.isPowerSaveMode) return false
         if (powerManager.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false

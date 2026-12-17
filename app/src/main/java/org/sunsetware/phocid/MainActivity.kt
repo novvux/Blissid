@@ -65,7 +65,7 @@ import org.sunsetware.phocid.globals.SystemLocale
 import org.sunsetware.phocid.ui.components.AnimatedForwardBackwardTransition
 import org.sunsetware.phocid.ui.components.DragLock
 import org.sunsetware.phocid.ui.theme.PhocidTheme
-import org.sunsetware.phocid.ui.views.LibraryScanPromptDialog
+import org.sunsetware.phocid.ui.views.BlissAnalysisPromptDialog
 import org.sunsetware.phocid.ui.views.PermissionRequestDialog
 import org.sunsetware.phocid.ui.views.library.LibraryScreen
 import org.sunsetware.phocid.ui.views.library.LibraryScreenTabType
@@ -175,40 +175,17 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                         WeakReference(coroutineScope)
                 }
 
-                var scanPromptPending by remember { mutableStateOf(false) }
+                var blissPromptPending by remember { mutableStateOf(false) }
 
+                // Basic track indexing is automatic so the library is available without asking.
                 LaunchedEffect(lifecycleState, permissionGranted) {
                     if (
                         lifecycleState == Lifecycle.State.RESUMED &&
                             permissionGranted &&
                             viewModel.initialized.value
                     ) {
-                        val hasPendingScan = viewModel.shouldScanLibraryAutomatically()
+                        val scanJob = viewModel.scanLibrary(false)
                         val intent = launchIntent.getAndSet(null)
-                        val actionableIntent =
-                            intent?.let {
-                                (it.action == ACTION_VIEW && it.data != null) ||
-                                    it.action == SHORTCUT_CONTINUE ||
-                                    it.action == SHORTCUT_SHUFFLE ||
-                                    it.action == SHORTCUT_PLAYLIST
-                            } == true
-                        val scanJob =
-                            when {
-                                hasPendingScan -> {
-                                    scanPromptPending = false
-                                    viewModel.scanLibrary(false)
-                                }
-                                actionableIntent -> viewModel.scanLibrary(false)
-                                else -> null
-                            }
-                        if (
-                            !hasPendingScan &&
-                                !actionableIntent &&
-                                !viewModel.hasLibraryBeenScanned() &&
-                                !preferences.libraryScanPromptShown
-                        ) {
-                            scanPromptPending = true
-                        }
                         if (intent != null) {
                             viewModel.viewModelScope.launch {
                                 handleIntent(
@@ -225,12 +202,32 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                     }
                 }
 
-                // Wait until the permission dialog (if any) is gone before showing the scan
+                // Bliss audio analysis is CPU intensive, so it needs explicit user consent.
+                LaunchedEffect(
+                    lifecycleState,
+                    permissionGranted,
+                    preferences.libraryScanCompleted,
+                    preferences.blissAnalysisPromptShown,
+                    preferences.blissAnalysisEnabled,
+                ) {
+                    if (
+                        lifecycleState == Lifecycle.State.RESUMED &&
+                            permissionGranted &&
+                            viewModel.initialized.value &&
+                            viewModel.hasLibraryBeenScanned() &&
+                            !preferences.blissAnalysisEnabled &&
+                            !preferences.blissAnalysisPromptShown
+                    ) {
+                        blissPromptPending = true
+                    }
+                }
+
+                // Wait until the permission dialog (if any) is gone before showing the analysis
                 // prompt, so the two dialogs do not immediately replace each other.
-                LaunchedEffect(scanPromptPending, dialog) {
-                    if (scanPromptPending && dialog == null) {
-                        scanPromptPending = false
-                        uiManager.openDialog(LibraryScanPromptDialog())
+                LaunchedEffect(blissPromptPending, dialog) {
+                    if (blissPromptPending && dialog == null) {
+                        blissPromptPending = false
+                        uiManager.openDialog(BlissAnalysisPromptDialog())
                     }
                 }
 
