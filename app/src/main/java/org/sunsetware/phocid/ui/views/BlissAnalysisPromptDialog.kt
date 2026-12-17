@@ -1,7 +1,11 @@
 package org.sunsetware.phocid.ui.views
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import org.sunsetware.phocid.Dialog
 import org.sunsetware.phocid.MainViewModel
@@ -33,6 +37,11 @@ class BlissAnalysisPromptDialog : Dialog() {
             confirmText = Strings[R.string.bliss_analysis_prompt_confirm],
             dismissText = Strings[R.string.bliss_analysis_prompt_later],
             properties = DialogProperties(dismissOnClickOutside = false),
-        ) {}
+        ) {
+            Text(
+                Strings[R.string.bliss_analysis_prompt_body],
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
     }
 }

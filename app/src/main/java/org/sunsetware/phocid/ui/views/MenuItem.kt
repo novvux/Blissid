@@ -106,40 +106,46 @@ fun trackMenuItems(
             uiManager.openDialog(TrackDetailsDialog(track))
         }
     val radio =
-        MenuItem.Button(Strings[R.string.track_play_radio], Icons.Filled.Radio) {
-            val preferences = uiManager.currentPreferences
-            val seedArtistIds = track.artists.toSet()
-            val excludeIds =
-                if (preferences.radioPreferDifferentArtists) {
-                    uiManager.currentLibraryIndex.tracks.values
-                        .filter { other ->
-                            other.artists.toSet().intersect(seedArtistIds).isNotEmpty()
+        if (uiManager.currentPreferences.blissAnalysisEnabled) {
+            listOf(
+                MenuItem.Button(Strings[R.string.track_play_radio], Icons.Filled.Radio) {
+                    val preferences = uiManager.currentPreferences
+                    val seedArtistIds = track.artists.toSet()
+                    val excludeIds =
+                        if (preferences.radioPreferDifferentArtists) {
+                            uiManager.currentLibraryIndex.tracks.values
+                                .filter { other ->
+                                    other.artists.toSet().intersect(seedArtistIds).isNotEmpty()
+                                }
+                                .map { it.id }
+                                .toSet()
+                        } else {
+                            emptySet()
                         }
-                        .map { it.id }
-                        .toSet()
-                } else {
-                    emptySet()
-                }
-            val recommendations =
-                recommend(
-                    track,
-                    uiManager.currentLibraryIndex,
-                    uiManager.currentAnalysisIndex,
-                    excludeIds = excludeIds,
-                    count = preferences.radioCount,
-                    metric = preferences.radioMetric,
-                )
-            if (recommendations.isEmpty()) {
-                uiManager.toast(
-                    if (GlobalData.analysisManager.progress.value != null) {
-                        Strings[R.string.toast_radio_analysis_in_progress]
+                    val recommendations =
+                        recommend(
+                            track,
+                            uiManager.currentLibraryIndex,
+                            uiManager.currentAnalysisIndex,
+                            excludeIds = excludeIds,
+                            count = preferences.radioCount,
+                            metric = preferences.radioMetric,
+                        )
+                    if (recommendations.isEmpty()) {
+                        uiManager.toast(
+                            if (GlobalData.analysisManager.progress.value != null) {
+                                Strings[R.string.toast_radio_analysis_in_progress]
+                            } else {
+                                Strings[R.string.toast_radio_no_recommendations]
+                            }
+                        )
                     } else {
-                        Strings[R.string.toast_radio_no_recommendations]
+                        playerManager.setTracks(recommendations, 0)
                     }
-                )
-            } else {
-                playerManager.setTracks(recommendations, 0)
-            }
+                },
+            )
+        } else {
+            emptyList()
         }
 
     return queue + playlist + share + radio + MenuItem.Divider + artists + album + details

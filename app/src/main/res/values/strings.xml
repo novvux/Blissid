@@ -32,6 +32,7 @@
     <string name="duration_negative_hours_minutes_seconds">-{0, number, ::00}:{1, number, ::00}:{2, number, ::00}</string>
     <string name="duration_negative_minutes_seconds">-{0, number, ::00}:{1, number, ::00}</string>
     <string name="library_rescan">Rescan library</string>
+    <string name="bliss_analysis_prompt_body">Analyzes your music library and uses a lot of CPU, which may take a long time. Runs in the background and pauses during playback.</string>
     <string name="bliss_analysis_prompt_confirm">Enable</string>
     <string name="bliss_analysis_prompt_later">Not now</string>
     <string name="bliss_analysis_prompt_title">Enable recommendations</string>

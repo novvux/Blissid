@@ -133,8 +133,15 @@ class PlaylistManager(
                 libraryIndex.map(coroutineScope) { libraryIndex ->
                     libraryIndex.tracks.values.associateBy { it.path }
                 },
-            ) { playlists, trackIndex ->
-                playlists.mapValues { it.value.realize(SpecialPlaylistLookup[it.key], trackIndex) }
+                preferences.map(coroutineScope) {
+                    it.blissAnalysisEnabled && it.dailyMixEnabled
+                },
+            ) { playlists, trackIndex, dailyMixEnabled ->
+                playlists
+                    .filterKeys { dailyMixEnabled || it != SpecialPlaylist.DAILY_MIX.key }
+                    .mapValues {
+                        it.value.realize(SpecialPlaylistLookup[it.key], trackIndex)
+                    }
             }
         saveManager =
             SaveManager(
@@ -155,7 +162,7 @@ class PlaylistManager(
                 preferences
                     .combine(coroutineScope, libraryIndex, analysisIndex) { p, _, ai ->
                         DailyMixRoundKey(
-                            enabled = p.dailyMixEnabled,
+                            enabled = p.blissAnalysisEnabled && p.dailyMixEnabled,
                             epochDay = LocalDate.now().toEpochDay(),
                             restockToken = p.dailyMixRestockToken,
                             metric = p.radioMetric,
