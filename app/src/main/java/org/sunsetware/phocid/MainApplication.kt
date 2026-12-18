@@ -15,10 +15,10 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import java.io.File
 import kotlin.system.exitProcess
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
@@ -35,6 +35,7 @@ import org.sunsetware.phocid.data.SaveManager
 import org.sunsetware.phocid.data.TrackFetcher
 import org.sunsetware.phocid.data.TrackKeyer
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
+import org.sunsetware.phocid.data.loadAnalysisJournal
 import org.sunsetware.phocid.data.loadCbor
 import org.sunsetware.phocid.data.loadScanCheckpoint
 import org.sunsetware.phocid.globals.GlobalData
@@ -113,41 +114,55 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
         with(GlobalData) {
             val context = this@MainApplication
             ioScope.launch {
-                preferences =
-                    MutableStateFlow(
-                        loadCbor<Preferences>(context, PREFERENCES_FILE_NAME, false)?.upgrade()
-                            ?: Preferences(),
-                    )
-                val savedTrackIndex =
+                // These CBOR files are independent; decode them concurrently so a large library
+                // index does not delay the rest of startup.
+                val savedPreferences = async {
+                    loadCbor<Preferences>(context, PREFERENCES_FILE_NAME, false)?.upgrade()
+                        ?: Preferences()
+                }
+                val savedTrackIndex = async {
                     loadCbor<UnfilteredTrackIndex>(context, TRACK_INDEX_FILE_NAME, false)?.upgrade()
                         ?: UnfilteredTrackIndex(null, emptyMap())
+                }
+                val savedScanCheckpoint = async { loadScanCheckpoint(context) }
+                val savedPlayerState = async {
+                    loadCbor<PlayerState>(context, PLAYER_STATE_FILE_NAME, isCache = false)
+                        ?: PlayerState()
+                }
+                val savedAnalysisIndex = async {
+                    loadCbor<AnalysisIndex>(context, ANALYSIS_INDEX_FILE_NAME, false)
+                        ?: AnalysisIndex()
+                }
+                val savedAnalysisJournal = async { loadAnalysisJournal(context) }
+                val savedListeningHistory = async {
+                    loadCbor<ListeningHistory>(context, LISTENING_HISTORY_FILE_NAME, false)
+                        ?: ListeningHistory()
+                }
+
+                preferences = MutableStateFlow(savedPreferences.await())
+                val trackIndex = savedTrackIndex.await()
                 // Restore tracks from an interrupted scan so the library is usable immediately and
                 // the resumed scan does not have to extract their metadata all over again.
-                val scanCheckpoint = loadScanCheckpoint(context)
+                val scanCheckpoint = savedScanCheckpoint.await()
                 pendingLibraryScan.set(scanCheckpoint != null)
                 unfilteredTrackIndex =
                     MutableStateFlow(
-                        if (scanCheckpoint == null) savedTrackIndex
-                        else
-                            savedTrackIndex.copy(
-                                tracks = savedTrackIndex.tracks + scanCheckpoint.tracks
-                            ),
+                        if (scanCheckpoint == null) trackIndex
+                        else trackIndex.copy(tracks = trackIndex.tracks + scanCheckpoint.tracks),
                     )
-                playerState =
-                    MutableStateFlow(
-                        loadCbor<PlayerState>(context, PLAYER_STATE_FILE_NAME, isCache = false)
-                            ?: PlayerState(),
-                    )
-                analysisIndex =
-                    MutableStateFlow(
-                        loadCbor<AnalysisIndex>(context, ANALYSIS_INDEX_FILE_NAME, false)
-                            ?: AnalysisIndex()
-                    )
-                listeningHistory =
-                    MutableStateFlow(
-                        loadCbor<ListeningHistory>(context, LISTENING_HISTORY_FILE_NAME, false)
-                            ?: ListeningHistory()
-                    )
+                playerState = MutableStateFlow(savedPlayerState.await())
+                val analysisBase = savedAnalysisIndex.await()
+                val analysisJournal = savedAnalysisJournal.await()
+                val mergedAnalysisIndex =
+                    if (analysisJournal.isEmpty()) analysisBase
+                    else
+                        analysisBase.copy(
+                            entries = analysisBase.entries + analysisJournal,
+                        )
+                // Any journal left by an interrupted run is compacted in the background by
+                // AnalysisManager.initialize(), after the merged index is ready for the UI.
+                analysisIndex = MutableStateFlow(mergedAnalysisIndex)
+                listeningHistory = MutableStateFlow(savedListeningHistory.await())
 
                 // LibraryIndex() is expensive, so extracting only the relevant
                 // preferences first would avoid unnecessary computation
@@ -165,6 +180,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                         LibraryIndex(trackIndex, tuple.collator, tuple.blacklist, tuple.whitelist)
                     }
 
+                analysisManager = AnalysisManager(context, defaultScope)
                 playlistManager =
                     PlaylistManager(
                         context,
@@ -173,10 +189,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                         libraryIndex,
                         analysisIndex,
                         listeningHistory,
+                        analysisManager.progress,
                     )
                 playlistManager.initialize()
-
-                analysisManager = AnalysisManager(context, defaultScope)
                 analysisManager.initialize()
 
                 saveManagers +=
@@ -198,15 +213,6 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                         listeningHistory,
                         LISTENING_HISTORY_FILE_NAME,
                         false,
-                    )
-                saveManagers +=
-                    SaveManager(
-                        context,
-                        ioScope,
-                        analysisIndex,
-                        ANALYSIS_INDEX_FILE_NAME,
-                        false,
-                        saveInterval = 30.seconds,
                     )
 
                 defaultScope.launch {

@@ -25,6 +25,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
     private var codec: MediaCodec? = null
     private var codecMime: String? = null
     private val codecInfo = MediaCodec.BufferInfo()
+    private var byteScratch = ByteArray(0)
 
     fun decode(uri: Uri, capSeconds: Int = 90): MonoAudioSamples? {
         return try {
@@ -64,11 +65,12 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
             if (codecMime != mime) {
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
-                codec = MediaCodec.createDecoderByType(mime).also {
-                    it.configure(format, null, null, 0)
-                    it.start()
-                    codecMime = mime
-                }
+                codec =
+                    MediaCodec.createDecoderByType(mime).also {
+                        it.configure(format, null, null, 0)
+                        it.start()
+                        codecMime = mime
+                    }
             } else {
                 val codec = codec!!
                 runCatching { codec.stop() }
@@ -96,7 +98,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
 
     private fun decodeLoop(capSeconds: Int): MonoAudioSamples? {
         val codec = codec!!
-        val parts = ArrayList<FloatArray>()
+        var samples = FloatArray(INITIAL_SAMPLE_CAPACITY)
         var totalFrames = 0
         var sampleRate = 0
         var channelCount = 2
@@ -140,7 +142,10 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                     sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                     channelCount = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     pcmEncoding =
-                        outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                        outputFormat.getInteger(
+                            MediaFormat.KEY_PCM_ENCODING,
+                            AudioFormat.ENCODING_PCM_16BIT,
+                        )
                     formatKnown = true
                 }
                 MediaCodec.INFO_TRY_AGAIN_LATER -> {
@@ -156,13 +161,37 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                         val output = codec.getOutputBuffer(outIndex)!!
                         val size = codecInfo.size
                         if (size > 0 && formatKnown) {
-                            val chunk = ByteArray(size)
+                            if (byteScratch.size < size) byteScratch = ByteArray(size)
                             output.position(codecInfo.offset)
-                            output.get(chunk)
-                            val mono = convertToMonoFrames(chunk, channelCount, pcmEncoding)
-                            if (mono != null) {
-                                parts += mono
-                                totalFrames += mono.size
+                            output.get(byteScratch, 0, size)
+                            val bytesPerSample =
+                                when (pcmEncoding) {
+                                    AudioFormat.ENCODING_PCM_FLOAT -> 4
+                                    AudioFormat.ENCODING_PCM_8BIT -> 1
+                                    else -> 2
+                                }
+                            val bytesPerFrame = channelCount * bytesPerSample
+                            if (bytesPerFrame > 0) {
+                                val frames = size / bytesPerFrame
+                                val needed = totalFrames + frames
+                                if (needed > samples.size) {
+                                    var newSize = samples.size
+                                    while (newSize < needed) {
+                                        newSize =
+                                            if (newSize > Int.MAX_VALUE / 2) Int.MAX_VALUE
+                                            else newSize * 2
+                                    }
+                                    samples = samples.copyOf(newSize)
+                                }
+                                convertToMonoInto(
+                                    byteScratch,
+                                    frames,
+                                    channelCount,
+                                    pcmEncoding,
+                                    samples,
+                                    totalFrames,
+                                )
+                                totalFrames = needed
                             }
                         }
                         codec.releaseOutputBuffer(outIndex, false)
@@ -172,25 +201,21 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                     }
             }
         }
-        if (parts.isEmpty()) return null
-        val combined = FloatArray(totalFrames)
-        var pos = 0
-        for (part in parts) {
-            System.arraycopy(part, 0, combined, pos, part.size)
-            pos += part.size
-        }
-        return MonoAudioSamples(combined, sampleRate)
+        if (totalFrames == 0) return null
+        val result = if (totalFrames == samples.size) samples else samples.copyOf(totalFrames)
+        return MonoAudioSamples(result, sampleRate)
     }
 
-    private fun convertToMonoFrames(
+    private fun convertToMonoInto(
         chunk: ByteArray,
+        frames: Int,
         channelCount: Int,
         pcmEncoding: Int,
-    ): FloatArray? {
-        return when (pcmEncoding) {
+        output: FloatArray,
+        outputOffset: Int,
+    ) {
+        when (pcmEncoding) {
             AudioFormat.ENCODING_PCM_FLOAT -> {
-                val frames = chunk.size / (channelCount * 4)
-                val mono = FloatArray(frames)
                 var p = 0
                 for (f in 0 until frames) {
                     var sum = 0f
@@ -203,13 +228,10 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                         sum += Float.fromBits(bits)
                         p += 4
                     }
-                    mono[f] = sum / channelCount
+                    output[outputOffset + f] = sum / channelCount
                 }
-                mono
             }
             AudioFormat.ENCODING_PCM_8BIT -> {
-                val frames = chunk.size / channelCount
-                val mono = FloatArray(frames)
                 var p = 0
                 for (f in 0 until frames) {
                     var sum = 0f
@@ -217,14 +239,11 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                         sum += (chunk[p].toInt() and 0xff) / 128f - 1f
                         p += 1
                     }
-                    mono[f] = sum / channelCount
+                    output[outputOffset + f] = sum / channelCount
                 }
-                mono
             }
             else -> {
                 // 16-bit PCM: what every platform audio decoder emits.
-                val frames = chunk.size / (channelCount * 2)
-                val mono = FloatArray(frames)
                 var p = 0
                 for (f in 0 until frames) {
                     var sum = 0f
@@ -234,9 +253,8 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                         sum += (hi shl 8 or lo).toShort() / 32768f
                         p += 2
                     }
-                    mono[f] = sum / channelCount
+                    output[outputOffset + f] = sum / channelCount
                 }
-                mono
             }
         }
     }
@@ -247,5 +265,9 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         codec = null
         codecMime = null
         runCatching { extractor.release() }
+    }
+
+    private companion object {
+        const val INITIAL_SAMPLE_CAPACITY = 65_536
     }
 }

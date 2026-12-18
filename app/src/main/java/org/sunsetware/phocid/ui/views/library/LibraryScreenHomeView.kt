@@ -55,11 +55,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaMetadata
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -76,6 +82,7 @@ import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.PlaylistManager
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.RealizedPlaylist
+import org.sunsetware.phocid.data.SEARCH_DEBOUNCE_MILLIS
 import org.sunsetware.phocid.data.SortingOption
 import org.sunsetware.phocid.data.TabStylePreference
 import org.sunsetware.phocid.data.Track
@@ -106,8 +113,8 @@ import org.sunsetware.phocid.ui.views.collectionMenuItems
 import org.sunsetware.phocid.ui.views.playlistCollectionMenuItems
 import org.sunsetware.phocid.ui.views.playlistCollectionMultiSelectMenuItems
 import org.sunsetware.phocid.ui.views.trackMenuItemsLibrary
+import org.sunsetware.phocid.utils.STOP_TIMEOUT
 import org.sunsetware.phocid.utils.coerceInOrMin
-import org.sunsetware.phocid.utils.combine
 
 @Immutable
 data class LibraryScreenHomeViewItem(
@@ -143,32 +150,57 @@ class LibraryScreenHomeViewState(
     searchQuery: StateFlow<String>,
 ) : AutoCloseable {
     val pagerState = DefaultPagerState { preferences.value.tabs.size }
+    private val debouncedSearchQuery =
+        searchQuery
+            .debounce(SEARCH_DEBOUNCE_MILLIS)
+            .stateIn(
+                coroutineScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT),
+                searchQuery.value,
+            )
     val tabStates =
         LibraryScreenTabType.entries.associateWith { tabType ->
             val items =
                 if (tabType != LibraryScreenTabType.PLAYLISTS) {
-                    preferences.combine(
-                        coroutineScope,
-                        libraryIndex,
-                        searchQuery,
-                        transform =
+                    combine(preferences, libraryIndex, debouncedSearchQuery) {
+                            preferences,
+                            libraryIndex,
+                            searchQuery ->
                             when (tabType) {
-                                LibraryScreenTabType.TRACKS -> ::trackItems
-                                LibraryScreenTabType.ALBUMS -> ::albumItems
-                                LibraryScreenTabType.ARTISTS -> ::artistItems
-                                LibraryScreenTabType.ALBUM_ARTISTS -> ::albumArtistItems
-                                LibraryScreenTabType.GENRES -> ::genreItems
-                                LibraryScreenTabType.FOLDERS -> ::folderItems
+                                LibraryScreenTabType.TRACKS ->
+                                    trackItems(preferences, libraryIndex, searchQuery)
+                                LibraryScreenTabType.ALBUMS ->
+                                    albumItems(preferences, libraryIndex, searchQuery)
+                                LibraryScreenTabType.ARTISTS ->
+                                    artistItems(preferences, libraryIndex, searchQuery)
+                                LibraryScreenTabType.ALBUM_ARTISTS ->
+                                    albumArtistItems(preferences, libraryIndex, searchQuery)
+                                LibraryScreenTabType.GENRES ->
+                                    genreItems(preferences, libraryIndex, searchQuery)
+                                LibraryScreenTabType.FOLDERS ->
+                                    folderItems(preferences, libraryIndex, searchQuery)
                                 LibraryScreenTabType.PLAYLISTS -> throw Error() // Impossible
-                            },
-                    )
+                            }
+                        }
+                        .flowOn(Dispatchers.Default)
+                        .stateIn(
+                            coroutineScope,
+                            SharingStarted.WhileSubscribed(STOP_TIMEOUT),
+                            emptyList(),
+                        )
                 } else {
-                    preferences.combine(
-                        coroutineScope,
-                        playlistManager.playlists,
-                        searchQuery,
-                        transform = ::playlistItems,
-                    )
+                    combine(preferences, playlistManager.playlists, debouncedSearchQuery) {
+                            preferences,
+                            playlists,
+                            searchQuery ->
+                            playlistItems(preferences, playlists, searchQuery)
+                        }
+                        .flowOn(Dispatchers.Default)
+                        .stateIn(
+                            coroutineScope,
+                            SharingStarted.WhileSubscribed(STOP_TIMEOUT),
+                            emptyList(),
+                        )
                 }
 
             LibraryScreenHomeViewTabState(MultiSelectState(coroutineScope, items))

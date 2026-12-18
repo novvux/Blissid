@@ -1,4 +1,5 @@
 use bliss_audio::Song;
+use std::borrow::Cow;
 use jni::errors::Error;
 use jni::objects::{JClass, JPrimitiveArray, JString};
 use jni::sys::{jboolean, jfloat, jfloatArray, jint};
@@ -17,13 +18,17 @@ const SAMPLE_RATE: u32 = 22050;
 const MAX_SECONDS: u64 = 90;
 
 /// Resamples the given mono samples to 22050 Hz, mirroring the resampling
-/// params used by bliss's own `SymphoniaDecoder`.
-fn resample_to_22050(samples: &[f32], sample_rate: u32) -> Result<Vec<f32>, String> {
+/// params used by bliss's own `SymphoniaDecoder`. At the target rate the input
+/// is borrowed instead of copied.
+fn resample_to_22050<'a>(
+    samples: &'a [f32],
+    sample_rate: u32,
+) -> Result<Cow<'a, [f32]>, String> {
     if sample_rate == SAMPLE_RATE {
-        return Ok(samples.to_vec());
+        return Ok(Cow::Borrowed(samples));
     }
     if samples.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Cow::Owned(Vec::new()));
     }
     let mut resampler = Fft::new(sample_rate as usize, SAMPLE_RATE as usize, 1024, 4, 1, FixedSync::Input)
         .map_err(|e| e.to_string())?;
@@ -36,7 +41,7 @@ fn resample_to_22050(samples: &[f32], sample_rate: u32) -> Result<Vec<f32>, Stri
         .process_all_into_buffer(&input, &mut output_adapter, samples.len(), None)
         .map_err(|e| e.to_string())?;
     output.truncate(written);
-    Ok(output)
+    Ok(Cow::Owned(output))
 }
 
 /// Computes the bliss feature vector for the given mono samples. The samples
@@ -46,27 +51,27 @@ pub fn analyze_samples(sample_rate: u32, samples: &[f32]) -> Result<Vec<f32>, St
         return Err("empty sample array".to_owned());
     }
     let resampled = resample_to_22050(samples, sample_rate)?;
-    let analysis = Song::analyze(&resampled).map_err(|e| e.to_string())?;
+    let analysis = Song::analyze(resampled.as_ref()).map_err(|e| e.to_string())?;
     Ok(analysis.as_vec())
 }
 
 fn mix_to_mono(planes: &AudioPlanes<f32>, take: usize, out: &mut Vec<f32>) {
-    let channels: Vec<&[f32]> = planes.planes().to_vec();
+    let channels = planes.planes();
     if channels.len() == 1 {
         out.extend_from_slice(&channels[0][..take]);
         return;
     }
     for i in 0..take {
         let mut acc = 0f32;
-        for ch in 0..channels.len() {
-            acc += channels[ch][i];
+        for plane in channels {
+            acc += plane[i];
         }
         out.push(acc / channels.len() as f32);
     }
 }
 
 fn mix_to_mono_s16(planes: &AudioPlanes<i16>, take: usize, out: &mut Vec<f32>) {
-    let channels: Vec<&[i16]> = planes.planes().to_vec();
+    let channels = planes.planes();
     if channels.len() == 1 {
         for v in &channels[0][..take] {
             out.push(*v as f32 / 32768.0);
@@ -75,8 +80,8 @@ fn mix_to_mono_s16(planes: &AudioPlanes<i16>, take: usize, out: &mut Vec<f32>) {
     }
     for i in 0..take {
         let mut acc = 0i64;
-        for ch in 0..channels.len() {
-            acc += channels[ch][i] as i64;
+        for plane in channels {
+            acc += plane[i] as i64;
         }
         out.push((acc / channels.len() as i64) as f32 / 32768.0);
     }
@@ -104,6 +109,7 @@ pub fn decode_symphonia(path: &str) -> Result<(u32, Vec<f32>), String> {
         .map_err(|e| e.to_string())?;
 
     let mut frames: Vec<f32> = Vec::new();
+    let mut capacity_reserved = false;
     let mut sample_rate: u32 = 0;
     let mut capped = false;
 
@@ -119,6 +125,10 @@ pub fn decode_symphonia(path: &str) -> Result<(u32, Vec<f32>), String> {
             Ok(decoded) => {
                 if sample_rate == 0 {
                     sample_rate = decoded.spec().rate;
+                    if !capacity_reserved {
+                        frames.reserve(sample_rate as usize * MAX_SECONDS as usize);
+                        capacity_reserved = true;
+                    }
                 }
                 let nframes = decoded.frames();
                 let room = (sample_rate * MAX_SECONDS as u32).saturating_sub(frames.len() as u32) as usize;
@@ -190,7 +200,7 @@ pub fn decode_opus(path: &str) -> Result<(u32, Vec<f32>), String> {
         return Err(format!("opus_decoder_create failed err={err}"));
     }
 
-    let mut frames: Vec<f32> = Vec::new();
+    let mut frames: Vec<f32> = Vec::with_capacity(48000 * MAX_SECONDS as usize);
     let mut scratch = vec![0f32; 5760 * 2];
     let result = (|| -> Result<(), String> {
         while let Ok(Some(pkt)) = reader.read_packet() {
@@ -244,7 +254,13 @@ pub fn analyze_audio_file(path: &str, is_opus: bool) -> Result<Vec<f32>, String>
     } else {
         decode_symphonia(path)?
     };
-    analyze_samples(sample_rate, &samples)
+    if sample_rate == SAMPLE_RATE {
+        return analyze_samples(sample_rate, &samples);
+    }
+    let resampled = resample_to_22050(&samples, sample_rate)?.into_owned();
+    // Release the full-rate decoded buffer before bliss builds its own analysis buffers.
+    drop(samples);
+    analyze_samples(SAMPLE_RATE, &resampled)
 }
 
 /// JNI entry point. Analyzes the given mono f32 samples and returns their
@@ -309,6 +325,14 @@ mod tests {
         let out = resample_to_22050(&input, 48000).unwrap();
         assert_eq!(out.len(), 22050);
         assert!(!out.is_empty());
+    }
+
+    #[test]
+    fn resample_borrows_at_target_rate() {
+        let input: Vec<f32> = (0..22050).map(|i| (i as f32 / 22050.0 * 440.0).sin()).collect();
+        let out = resample_to_22050(&input, SAMPLE_RATE).unwrap();
+        assert!(matches!(out, Cow::Borrowed(_)));
+        assert_eq!(out.as_ref().as_ptr(), input.as_ptr());
     }
 
     #[test]

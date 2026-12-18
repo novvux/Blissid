@@ -23,6 +23,11 @@ fun String.trimAndNormalize(): String {
     return Normalizer2.getNFCInstance().normalize(this.trim())
 }
 
+/** Shared key for case-insensitive grouping, matching [CaseInsensitiveMap]. */
+fun String.casefoldKey(): String {
+    return casefolder.normalize(this)
+}
+
 fun String.icuFormat(vararg args: Any?): String {
     return try {
         MessageFormat.format(this, *args)

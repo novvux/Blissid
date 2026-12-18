@@ -115,6 +115,7 @@ class PlaylistManager(
     private val libraryIndex: StateFlow<LibraryIndex>,
     private val analysisIndex: StateFlow<AnalysisIndex>,
     private val listeningHistory: StateFlow<ListeningHistory>,
+    private val analysisProgress: StateFlow<Pair<Int, Int>?>,
 ) : AutoCloseable {
     private lateinit var _playlists: MutableStateFlow<Map<UUID, Playlist>>
     lateinit var playlists: StateFlow<Map<UUID, RealizedPlaylist>>
@@ -131,8 +132,9 @@ class PlaylistManager(
 
     fun initialize() {
         val loadedPlaylists =
-            loadCbor<Map<String, Playlist>>(context, PLAYLISTS_FILE_NAME, false)
-                ?.mapKeys { UUID.fromString(it.key) }
+            loadCbor<Map<String, Playlist>>(context, PLAYLISTS_FILE_NAME, false)?.mapKeys {
+                UUID.fromString(it.key)
+            }
                 ?: mapOf(
                     SpecialPlaylist.FAVORITES.key to Playlist(""),
                     SpecialPlaylist.DAILY_MIX.key to Playlist(""),
@@ -141,7 +143,7 @@ class PlaylistManager(
             MutableStateFlow(
                 loadedPlaylists.toMutableMap().apply {
                     putIfAbsent(SpecialPlaylist.RECENT.key, Playlist(""))
-                }
+                },
             )
         playlists =
             _playlists.combine(
@@ -173,68 +175,77 @@ class PlaylistManager(
             _playlists.onEach { if (syncPending.get()) syncPlaylists() }.collect()
         }
 
-        dailyMixJob =
-            coroutineScope.launch {
-                preferences
-                    .combine(coroutineScope, libraryIndex, analysisIndex) { p, _, ai ->
-                        DailyMixRoundKey(
-                            enabled = p.blissAnalysisEnabled && p.dailyMixEnabled,
-                            epochDay = LocalDate.now().toEpochDay(),
-                            restockToken = p.dailyMixRestockToken,
-                            metric = p.radioMetric,
-                            count = p.radioCount,
-                            favoritesDigest = favoritesDigest(),
-                            analyzedCount = ai.entries.values.count { it.features != null },
+        dailyMixJob = coroutineScope.launch {
+            combine(
+                    preferences,
+                    libraryIndex,
+                    analysisIndex,
+                    analysisProgress.map { it != null }.distinctUntilChanged(),
+                ) { p, _, ai, analysisActive ->
+                    DailyMixRoundKey(
+                        enabled = p.blissAnalysisEnabled && p.dailyMixEnabled,
+                        epochDay = LocalDate.now().toEpochDay(),
+                        restockToken = p.dailyMixRestockToken,
+                        metric = p.radioMetric,
+                        count = p.radioCount,
+                        favoritesDigest = favoritesDigest(),
+                        // Do not rebuild the mix after every analysis flush. The mix is
+                        // rebuilt once analysis goes idle so initial analysis keeps all cores.
+                        analyzedCount =
+                            if (analysisActive) -1
+                            else ai.entries.values.count { it.features != null },
+                        analysisActive = analysisActive,
+                    )
+                }
+                .distinctUntilChanged()
+                .debounce(DAILY_MIX_DEBOUNCE_MILLIS)
+                .collect { key ->
+                    if (!key.enabled) {
+                        updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
+                            it.copy(entries = emptyList())
+                        }
+                        return@collect
+                    }
+                    if (key.analysisActive) return@collect
+                    val library = libraryIndex.value
+                    val history = listeningHistory.value
+                    val now = System.currentTimeMillis()
+                    val favorites =
+                        playlists.value[SpecialPlaylist.FAVORITES.key]?.validTracks.orEmpty()
+                    val seeds =
+                        selectDailyMixSeeds(
+                            favorites,
+                            library,
+                            history,
+                            now,
+                            key.epochDay,
+                            key.restockToken,
+                        )
+                    if (seeds.isEmpty()) {
+                        updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
+                            it.copy(entries = emptyList())
+                        }
+                        return@collect
+                    }
+                    val tracks =
+                        seeds +
+                            recommendFromSeeds(
+                                seeds,
+                                library,
+                                analysisIndex.value,
+                                count = key.count,
+                                metric = key.metric,
+                                history = history,
+                                now = now,
+                            )
+                    val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
+                    updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
+                        it.copy(
+                            entries = paths.map { path -> PlaylistEntry(UUID.randomUUID(), path) },
                         )
                     }
-                    .debounce(DAILY_MIX_DEBOUNCE_MILLIS)
-                    .collect { key ->
-                        if (!key.enabled) {
-                            updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
-                                it.copy(entries = emptyList())
-                            }
-                            return@collect
-                        }
-                        val library = libraryIndex.value
-                        val history = listeningHistory.value
-                        val now = System.currentTimeMillis()
-                        val favorites =
-                            playlists.value[SpecialPlaylist.FAVORITES.key]?.validTracks.orEmpty()
-                        val seeds =
-                            selectDailyMixSeeds(
-                                favorites,
-                                library,
-                                history,
-                                now,
-                                key.epochDay,
-                                key.restockToken,
-                            )
-                        if (seeds.isEmpty()) {
-                            updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
-                                it.copy(entries = emptyList())
-                            }
-                            return@collect
-                        }
-                        val tracks =
-                            seeds +
-                                recommendFromSeeds(
-                                    seeds,
-                                    library,
-                                    analysisIndex.value,
-                                    count = key.count,
-                                    metric = key.metric,
-                                    history = history,
-                                    now = now,
-                                )
-                        val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
-                        updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
-                            it.copy(
-                                entries =
-                                    paths.map { path -> PlaylistEntry(UUID.randomUUID(), path) }
-                            )
-                        }
-                    }
-            }
+                }
+        }
         recentJob = coroutineScope.launch {
             listeningHistory
                 .combine(coroutineScope, libraryIndex) { history, library -> history to library }
@@ -249,7 +260,9 @@ class PlaylistManager(
                             .take(RECENT_PLAYLIST_LIMIT)
                             .toList()
                     val currentPaths =
-                        _playlists.value[SpecialPlaylist.RECENT.key]?.entries?.map { it.path }
+                        _playlists.value[SpecialPlaylist.RECENT.key]
+                            ?.entries
+                            ?.map { it.path }
                             .orEmpty()
                     if (currentPaths != recentPaths) {
                         updatePlaylist(SpecialPlaylist.RECENT.key, setSyncPending = false) {
@@ -257,7 +270,7 @@ class PlaylistManager(
                                 entries =
                                     recentPaths.map { path ->
                                         PlaylistEntry(UUID.randomUUID(), path)
-                                    }
+                                    },
                             )
                         }
                     }
@@ -561,6 +574,7 @@ class PlaylistManager(
         val count: Int,
         val favoritesDigest: String,
         val analyzedCount: Int,
+        val analysisActive: Boolean,
     )
 
     private fun favoritesDigest(): String {
@@ -852,7 +866,7 @@ fun playlistShortcut(
         .setIntent(
             Intent(SHORTCUT_PLAYLIST, null, context, MainActivity::class.java).apply {
                 putExtras(
-                    Bundle().apply { putString(SHORTCUT_PLAYLIST_EXTRA_KEY, key.toString()) }
+                    Bundle().apply { putString(SHORTCUT_PLAYLIST_EXTRA_KEY, key.toString()) },
                 )
             },
         )

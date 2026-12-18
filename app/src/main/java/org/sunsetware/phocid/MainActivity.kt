@@ -52,6 +52,8 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import org.apache.commons.io.FilenameUtils
@@ -129,13 +131,20 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                 val notificationPermissions =
                     rememberMultiplePermissionsState(listOfNotNull(NOTIFICATION_PERMISSION))
                 var notificationPermissionRequested by rememberSaveable { mutableStateOf(false) }
-                val analysisProgress by
-                    GlobalData.analysisManager.progress.collectAsStateWithLifecycle()
+                val analysisInProgress by
+                    remember(GlobalData.analysisManager) {
+                            GlobalData.analysisManager.progress
+                                .map { it != null }
+                                .distinctUntilChanged()
+                        }
+                        .collectAsStateWithLifecycle(
+                            initialValue = GlobalData.analysisManager.progress.value != null,
+                        )
 
-                LaunchedEffect(analysisProgress) {
+                LaunchedEffect(analysisInProgress) {
                     if (
                         NOTIFICATION_PERMISSION != null &&
-                            analysisProgress != null &&
+                            analysisInProgress &&
                             !notificationPermissions.permissions.all { it.status.isGranted } &&
                             !notificationPermissionRequested
                     ) {
@@ -216,7 +225,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                                                 path = track.path,
                                             )
                                         imageLoader.enqueue(
-                                            ImageRequest.Builder(context).data(model).build()
+                                            ImageRequest.Builder(context).data(model).build(),
                                         )
                                     }
                                 }

@@ -9,6 +9,8 @@ interface Searchable {
     val searchableStrings: List<String>
 }
 
+const val SEARCH_DEBOUNCE_MILLIS = 120L
+
 @Stable
 fun <T : Searchable> Iterable<T>.search(query: String, collator: RuleBasedCollator): List<T> {
     return if (query.isEmpty()) {

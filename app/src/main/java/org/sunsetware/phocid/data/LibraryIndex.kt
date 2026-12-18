@@ -68,6 +68,7 @@ import org.sunsetware.phocid.UNKNOWN
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.utils.CaseInsensitiveMap
 import org.sunsetware.phocid.utils.ColorSerializer
+import org.sunsetware.phocid.utils.casefoldKey
 import org.sunsetware.phocid.utils.coerceInOrMin
 import org.sunsetware.phocid.utils.distinctCaseInsensitive
 import org.sunsetware.phocid.utils.icuFormat
@@ -1164,57 +1165,92 @@ private fun getAlbums(tracks: Collection<Track>, collator: Collator): Map<AlbumK
         .toMap()
 }
 
+private fun displayNameForGroup(
+    counts: Map<String, Int>,
+    fallback: String,
+): String {
+    var bestName = fallback
+    var bestCount = -1
+    for ((name, count) in counts) {
+        if (count > bestCount) {
+            bestName = name
+            bestCount = count
+        }
+    }
+    return bestName
+}
+
 private fun getArtists(
     tracks: Collection<Track>,
     albums: Map<AlbumKey, Album>,
     collator: Collator,
 ): CaseInsensitiveMap<Artist> {
-    return tracks
-        .flatMap { it.artists }
-        .distinctCaseInsensitive()
-        .associateWith { name ->
-            val artistTracks =
-                tracks
-                    .filter { track -> track.artists.any { it.equals(name, true) } }
-                    .sorted(collator, Artist.TrackSortingOptions.values.first().keys, true)
-            val albumSlices =
-                artistTracks
-                    .groupBy { if (it.album != null) AlbumKey(it.album, it.albumArtists) else null }
-                    .filter { it.key != null }
-                    .map {
-                        AlbumSlice(
-                            albums[it.key]!!,
-                            it.value.sorted(
-                                collator,
-                                Album.TrackSortingOptions.values.first().keys,
-                                true,
-                            ),
-                        )
-                    }
-                    .sortedBy(collator, Album.CollectionSortingOptions.values.first().keys, true) {
-                        it.album
-                    }
-            Artist(name, artistTracks, albumSlices)
+    val artistTracks = LinkedHashMap<String, MutableList<Track>>()
+    val artistNames = HashMap<String, LinkedHashMap<String, Int>>()
+    val trackSortingKeys = Artist.TrackSortingOptions.values.first().keys
+    val albumSortingKeys = Album.TrackSortingOptions.values.first().keys
+    val albumCollectionSortingKeys = Album.CollectionSortingOptions.values.first().keys
+
+    for (track in tracks) {
+        val seenKeys = if (track.artists.size > 1) HashSet<String>() else null
+        for (artist in track.artists) {
+            val key = artist.casefoldKey()
+            val names = artistNames.getOrPut(key) { LinkedHashMap() }
+            names[artist] = (names[artist] ?: 0) + 1
+            if (seenKeys != null && !seenKeys.add(key)) continue
+            artistTracks.getOrPut(key) { ArrayList() }.add(track)
         }
-        .let { CaseInsensitiveMap.noMerge(it) }
+    }
+    if (artistTracks.isEmpty()) return CaseInsensitiveMap.noMerge(emptyMap())
+
+    val result = LinkedHashMap<String, Artist>(artistTracks.size)
+    for ((key, groupTracks) in artistTracks) {
+        val displayName = displayNameForGroup(artistNames[key].orEmpty(), key)
+        val sortedTracks = groupTracks.sorted(collator, trackSortingKeys, true)
+        val albumSlices =
+            sortedTracks
+                .groupBy { if (it.album != null) AlbumKey(it.album, it.albumArtists) else null }
+                .filter { it.key != null }
+                .map { (albumKey, tracksInAlbum) ->
+                    AlbumSlice(
+                        albums[albumKey]!!,
+                        tracksInAlbum.sorted(collator, albumSortingKeys, true),
+                    )
+                }
+                .sortedBy(collator, albumCollectionSortingKeys, true) { it.album }
+        result[key] = Artist(displayName, sortedTracks, albumSlices)
+    }
+    return CaseInsensitiveMap.noMerge(result)
 }
 
 private fun getAlbumArtists(
     albums: Map<AlbumKey, Album>,
     collator: Collator,
 ): CaseInsensitiveMap<AlbumArtist> {
-    return albums.values
-        .flatMap { it.albumArtists }
-        .distinctCaseInsensitive()
-        .associateWith { name ->
-            val albumArtistAlbums =
-                albums.values
-                    .filter { it.albumArtists.any { it.equals(name, true) } }
-                    .sorted(collator, Album.CollectionSortingOptions.values.first().keys, true)
-            val albumArtistTracks = albumArtistAlbums.flatMap { it.tracks }
-            AlbumArtist(name, albumArtistTracks, albumArtistAlbums)
+    val albumGroups = LinkedHashMap<String, MutableList<Album>>()
+    val albumArtistNames = HashMap<String, LinkedHashMap<String, Int>>()
+    val albumCollectionSortingKeys = Album.CollectionSortingOptions.values.first().keys
+
+    for (album in albums.values) {
+        val seenKeys = if (album.albumArtists.size > 1) HashSet<String>() else null
+        for (artist in album.albumArtists) {
+            val key = artist.casefoldKey()
+            val names = albumArtistNames.getOrPut(key) { LinkedHashMap() }
+            names[artist] = (names[artist] ?: 0) + 1
+            if (seenKeys != null && !seenKeys.add(key)) continue
+            albumGroups.getOrPut(key) { ArrayList() }.add(album)
         }
-        .let { CaseInsensitiveMap.noMerge(it) }
+    }
+    if (albumGroups.isEmpty()) return CaseInsensitiveMap.noMerge(emptyMap())
+
+    val result = LinkedHashMap<String, AlbumArtist>(albumGroups.size)
+    for ((key, albumsForArtist) in albumGroups) {
+        val displayName = displayNameForGroup(albumArtistNames[key].orEmpty(), key)
+        val sortedAlbums = albumsForArtist.sorted(collator, albumCollectionSortingKeys, true)
+        val tracks = sortedAlbums.flatMap { it.tracks }
+        result[key] = AlbumArtist(displayName, tracks, sortedAlbums)
+    }
+    return CaseInsensitiveMap.noMerge(result)
 }
 
 private fun getGenres(
@@ -1222,35 +1258,52 @@ private fun getGenres(
     artists: CaseInsensitiveMap<Artist>,
     collator: Collator,
 ): CaseInsensitiveMap<Genre> {
-    return tracks
-        .flatMap { it.genres }
-        .distinctCaseInsensitive()
-        .associateWith { name ->
-            val genreTracks =
-                tracks
-                    .filter { track -> track.genres.any { it.equals(name, true) } }
-                    .sorted(collator, Genre.TrackSortingOptions.values.first().keys, true)
-            val artistSlices =
-                artists.values
-                    .map { artist ->
-                        ArtistSlice(
-                            artist,
-                            artist.tracks
-                                .filter { track -> track.genres.any { it.equals(name, true) } }
-                                .sorted(
-                                    collator,
-                                    Artist.TrackSortingOptions.values.first().keys,
-                                    true,
-                                ),
-                        )
-                    }
-                    .filter { it.tracks.isNotEmpty() }
-                    .sortedBy(collator, Artist.CollectionSortingOptions.values.first().keys, true) {
-                        it.artist
-                    }
-            Genre(name, genreTracks, artistSlices)
+    val genreTracks = LinkedHashMap<String, MutableList<Track>>()
+    val genreNames = HashMap<String, LinkedHashMap<String, Int>>()
+    val genreSortingKeys = Genre.TrackSortingOptions.values.first().keys
+    val artistCollectionSortingKeys = Artist.CollectionSortingOptions.values.first().keys
+
+    for (track in tracks) {
+        val seenKeys = if (track.genres.size > 1) HashSet<String>() else null
+        for (genre in track.genres) {
+            val key = genre.casefoldKey()
+            val names = genreNames.getOrPut(key) { LinkedHashMap() }
+            names[genre] = (names[genre] ?: 0) + 1
+            if (seenKeys != null && !seenKeys.add(key)) continue
+            genreTracks.getOrPut(key) { ArrayList() }.add(track)
         }
-        .let { CaseInsensitiveMap.noMerge(it) }
+    }
+    if (genreTracks.isEmpty()) return CaseInsensitiveMap.noMerge(emptyMap())
+
+    // Build per-artist slices for every genre in one pass over the already sorted artist tracks
+    // instead of scanning all artists for each genre.
+    val genreArtistSlices = HashMap<String, MutableList<ArtistSlice>>()
+    for (artist in artists.values) {
+        val tracksByGenre = HashMap<String, MutableList<Track>>()
+        for (track in artist.tracks) {
+            val seenKeys = if (track.genres.size > 1) HashSet<String>() else null
+            for (genre in track.genres) {
+                val key = genre.casefoldKey()
+                if (seenKeys != null && !seenKeys.add(key)) continue
+                tracksByGenre.getOrPut(key) { ArrayList() }.add(track)
+            }
+        }
+        for ((key, sliceTracks) in tracksByGenre) {
+            genreArtistSlices.getOrPut(key) { ArrayList() }.add(ArtistSlice(artist, sliceTracks))
+        }
+    }
+
+    val result = LinkedHashMap<String, Genre>(genreTracks.size)
+    for ((key, tracksForGenre) in genreTracks) {
+        val displayName = displayNameForGroup(genreNames[key].orEmpty(), key)
+        val sortedTracks = tracksForGenre.sorted(collator, genreSortingKeys, true)
+        val artistSlices =
+            genreArtistSlices[key]
+                ?.sortedBy(collator, artistCollectionSortingKeys, true) { it.artist }
+                .orEmpty()
+        result[key] = Genre(displayName, sortedTracks, artistSlices)
+    }
+    return CaseInsensitiveMap.noMerge(result)
 }
 
 private fun getFolders(tracks: Collection<Track>, collator: Collator): Map<String, Folder> {
@@ -1591,10 +1644,9 @@ private suspend fun scanTrack(
             VORBIS_COMMENT_UNOFFICIAL_YEAR.firstNotNullOfOrNull { name ->
                 comments[name]?.firstNotNullOfOrNull { it.parseYear() }
             } ?: year
-        originalYear =
-            originalYearFieldNames.firstNotNullOfOrNull { name ->
-                comments[name]?.firstNotNullOfOrNull { it.parseYear() }
-            }
+        originalYear = originalYearFieldNames.firstNotNullOfOrNull { name ->
+            comments[name]?.firstNotNullOfOrNull { it.parseYear() }
+        }
         trackNumber =
             comments[VORBIS_COMMENT_TRACKNUMBER]?.firstNotNullOfOrNull { it.toIntOrNull() }
                 ?: trackNumber
@@ -1854,15 +1906,14 @@ private fun splitArtists(
         return restored
     }
 
-    val featuringArtistInTitle =
-        title?.let {
-            featuringArtistInTitleRegex
-                .find(it.replaceExceptions())
-                ?.groups
-                ?.get("artist")
-                ?.value
-                ?.restoreExceptions()
-        }
+    val featuringArtistInTitle = title?.let {
+        featuringArtistInTitleRegex
+            .find(it.replaceExceptions())
+            ?.groups
+            ?.get("artist")
+            ?.value
+            ?.restoreExceptions()
+    }
     return (artists + listOfNotNull(featuringArtistInTitle))
         .flatMap { string ->
             string

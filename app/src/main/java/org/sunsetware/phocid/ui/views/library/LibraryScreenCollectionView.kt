@@ -37,11 +37,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import org.sunsetware.phocid.MainViewModel
@@ -60,6 +68,7 @@ import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.RealizedPlaylist
 import org.sunsetware.phocid.data.RealizedPlaylistEntry
+import org.sunsetware.phocid.data.SEARCH_DEBOUNCE_MILLIS
 import org.sunsetware.phocid.data.Searchable
 import org.sunsetware.phocid.data.Sortable
 import org.sunsetware.phocid.data.SortingKey
@@ -88,9 +97,8 @@ import org.sunsetware.phocid.ui.views.collectionMenuItems
 import org.sunsetware.phocid.ui.views.playlistCollectionMenuItems
 import org.sunsetware.phocid.ui.views.playlistTrackMenuItems
 import org.sunsetware.phocid.ui.views.trackMenuItemsLibrary
-import org.sunsetware.phocid.utils.combine
+import org.sunsetware.phocid.utils.STOP_TIMEOUT
 import org.sunsetware.phocid.utils.icuFormat
-import org.sunsetware.phocid.utils.map
 import org.sunsetware.phocid.utils.sumOfDuration
 import org.sunsetware.phocid.utils.trimAndNormalize
 
@@ -356,10 +364,8 @@ class LibraryScreenCollectionViewState(
     val cardsLazyListState: LazyListState = LazyListState(),
     val tracksLazyListState: LazyListState = LazyListState(),
 ) : AutoCloseable {
-    val multiSelectState =
-        MultiSelectState(
-            stateScope,
-            info.combine(stateScope, preferences) { info, preferences ->
+    private val multiSelectDataSource =
+        combine(info, preferences) { info, preferences ->
                 if (info == null) return@combine emptyList()
 
                 val type = info.type
@@ -379,8 +385,14 @@ class LibraryScreenCollectionViewState(
                         it.sortable
                     }
                     .map { LibraryScreenCollectionViewItem(it.first, it.second) }
-            },
-        )
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                stateScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT),
+                emptyList<LibraryScreenCollectionViewItem>(),
+            )
+    val multiSelectState = MultiSelectState(stateScope, multiSelectDataSource)
 
     override fun close() {
         stateScope.cancel()
@@ -395,20 +407,32 @@ class LibraryScreenCollectionViewState(
     val searchQuery = MutableStateFlow(null as String?)
     private val _searchIndex = MutableStateFlow(null as Int?)
     val searchIndex = _searchIndex.asStateFlow()
-    val searchResults =
+    private val debouncedSearchQuery =
         searchQuery
-            .map(stateScope) { it?.trimAndNormalize() }
-            .combine(stateScope, multiSelectState.items, preferences) { query, items, preferences ->
-                val results =
-                    items.searchIndices(query ?: "", preferences.searchCollator) {
-                        it.value.info.searchable
-                    }
+            .map { it?.trimAndNormalize() }
+            .debounce(SEARCH_DEBOUNCE_MILLIS)
+            .stateIn(stateScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT), null)
+    val searchResults =
+        combine(debouncedSearchQuery, multiSelectState.items, preferences) {
+                query,
+                items,
+                preferences ->
+                items.searchIndices(query ?: "", preferences.searchCollator) {
+                    it.value.info.searchable
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .onEach { results ->
                 _searchIndex.update { results.firstOrNull() }
                 results.firstOrNull()?.let {
                     tracksLazyListState.requestScrollToItem(listItemBeforeTracksCount() + it)
                 }
-                results
             }
+            .stateIn(
+                stateScope,
+                SharingStarted.WhileSubscribed(STOP_TIMEOUT),
+                emptySet<Int>(),
+            )
 
     fun searchPrevious() {
         _searchIndex.update { index ->

@@ -28,7 +28,24 @@ enum class RecommendationMetric(val stringId: Int) {
     ARTIST_BLEND(R.string.recommendation_metric_artist_blend),
 }
 
+private class RecommendationVector(val values: FloatArray, val normSqrt: Double) {
+    companion object {
+        fun of(values: FloatArray): RecommendationVector {
+            var squaredNorm = 0.0
+            for (value in values) {
+                val doubleValue = value.toDouble()
+                squaredNorm += doubleValue * doubleValue
+            }
+            return RecommendationVector(values, sqrt(squaredNorm))
+        }
+    }
+}
+
 fun normalize(entries: List<AnalysisEntry>): Map<Long, List<Float>> {
+    return normalizeVectors(entries).mapValues { it.value.toList() }
+}
+
+private fun normalizeVectors(entries: List<AnalysisEntry>): Map<Long, FloatArray> {
     val analyzed = entries.mapNotNull { entry -> entry.features?.let { entry to it } }
     if (analyzed.isEmpty()) return emptyMap()
     val featureCount = analyzed.maxOf { it.second.size }
@@ -58,12 +75,12 @@ fun normalize(entries: List<AnalysisEntry>): Map<Long, List<Float>> {
         }
     return analyzed.associate { (entry, features) ->
         val normalized =
-            DoubleArray(featureCount) { i ->
+            FloatArray(featureCount) { i ->
                 val value = features.getOrNull(i)?.toDouble() ?: 0.0
                 val std = stds[i]
-                if (counts[i] == 0 || std == 0.0) 0.0 else (value - means[i]) / std
+                (if (counts[i] == 0 || std == 0.0) 0.0 else (value - means[i]) / std).toFloat()
             }
-        entry.id to normalized.map { it.toFloat() }
+        entry.id to normalized
     }
 }
 
@@ -92,18 +109,22 @@ fun recommend(
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
     val seedEntry = analysisIndex.entries.getValue(seed.id)
     val seedVector = space.vectorFor(seed.id, checkNotNull(seedEntry.features))
-    val scored =
-        candidates.map { track ->
-            val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
-            distance(metric, seed, track, seedVector, space.vectorFor(track.id, features)) to track
-        }
+    val scored = candidates.map { track ->
+        val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
+        val candidateVector = space.vectorFor(track.id, features)
+        ScoredTrack(
+            track = track,
+            distance = distance(metric, seed, track, seedVector, candidateVector),
+            albumKey = track.albumKey,
+            listeningStats = history.entries[track.id],
+        )
+    }
     return listOf(seed) +
         rerankDiverse(
             scored = scored,
             count = count,
             maxTracksPerArtist = null,
             contextTracks = listOf(seed),
-            history = history,
             now = now,
         )
 }
@@ -133,31 +154,37 @@ fun recommendFromSeeds(
         }
     if (candidates.isEmpty()) return emptyList()
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
-    val scored =
-        candidates.map { candidate ->
-            val candidateVector =
-                space.vectorFor(
-                    candidate.id,
-                    checkNotNull(analysisIndex.entries.getValue(candidate.id).features),
+    val seedVectors = validSeeds.map { seed ->
+        val features = checkNotNull(analysisIndex.entries.getValue(seed.id).features)
+        space.vectorFor(seed.id, features)
+    }
+    val scored = candidates.map { candidate ->
+        val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
+        val candidateVector = space.vectorFor(candidate.id, features)
+        var best = Double.MAX_VALUE
+        for (i in validSeeds.indices) {
+            val d =
+                distance(
+                    metric,
+                    validSeeds[i],
+                    candidate,
+                    seedVectors[i],
+                    candidateVector,
                 )
-            var best = Double.MAX_VALUE
-            for (seed in validSeeds) {
-                val seedVector =
-                    space.vectorFor(
-                        seed.id,
-                        checkNotNull(analysisIndex.entries.getValue(seed.id).features),
-                    )
-                val d = distance(metric, seed, candidate, seedVector, candidateVector)
-                if (d < best) best = d
-            }
-            best to candidate
+            if (d < best) best = d
         }
+        ScoredTrack(
+            track = candidate,
+            distance = best,
+            albumKey = candidate.albumKey,
+            listeningStats = history.entries[candidate.id],
+        )
+    }
     return rerankDiverse(
         scored = scored,
         count = count,
         maxTracksPerArtist = maxTracksPerArtist,
         contextTracks = validSeeds,
-        history = history,
         now = now,
     )
 }
@@ -169,8 +196,8 @@ fun recommendFromSeeds(
  * metric, the PCA projection) so it can be shared between [recommend] and [recommendFromSeeds].
  */
 private data class RecommendationSpace(
-    private val normalized: Map<Long, List<Float>>?,
-    private val pcaProjection: Map<Long, List<Float>>?,
+    private val normalized: Map<Long, RecommendationVector>?,
+    private val pcaProjection: Map<Long, RecommendationVector>?,
     private val metric: RecommendationMetric,
 ) {
     /**
@@ -178,11 +205,13 @@ private data class RecommendationSpace(
      * or for the C metric its projection onto the principal components, falling back to the raw
      * features when normalization isn't available.
      */
-    fun vectorFor(id: Long, rawFeatures: List<Float>): List<Float> {
+    fun vectorFor(id: Long, rawFeatures: List<Float>): RecommendationVector {
         if (metric == RecommendationMetric.PCA) {
-            return pcaProjection?.get(id) ?: normalized?.get(id) ?: rawFeatures
+            return pcaProjection?.get(id)
+                ?: normalized?.get(id)
+                ?: RecommendationVector.of(rawFeatures.toFloatArray())
         }
-        return normalized?.get(id) ?: rawFeatures
+        return normalized?.get(id) ?: RecommendationVector.of(rawFeatures.toFloatArray())
     }
 }
 
@@ -202,8 +231,9 @@ private fun analyzeSpace(
 private object RecommendationSpaceCache {
     private var cachedAnalysisIndex: AnalysisIndex? = null
     private var cachedLibraryIndex: LibraryIndex? = null
-    private var cachedNormalized: Map<Long, List<Float>>? = null
-    private var cachedPca: Map<Long, List<Float>>? = null
+    private var cachedNormalizedRaw: Map<Long, FloatArray>? = null
+    private var cachedNormalized: Map<Long, RecommendationVector>? = null
+    private var cachedPca: Map<Long, RecommendationVector>? = null
     private var pcaComputed = false
 
     @Synchronized
@@ -217,15 +247,22 @@ private object RecommendationSpaceCache {
                 analysisIndex.entries.values.filter { entry ->
                     entry.features != null && libraryIndex.tracks.containsKey(entry.id)
                 }
-            cachedNormalized =
-                if (analyzed.size >= NORMALIZATION_MIN_TRACKS) normalize(analyzed) else null
+            val normalizedRaw =
+                if (analyzed.size >= NORMALIZATION_MIN_TRACKS) normalizeVectors(analyzed) else null
+            cachedNormalizedRaw = normalizedRaw
+            cachedNormalized = normalizedRaw?.mapValues { (_, values) ->
+                RecommendationVector.of(values)
+            }
             cachedPca = null
             pcaComputed = false
             cachedAnalysisIndex = analysisIndex
             cachedLibraryIndex = libraryIndex
         }
         if (metric == RecommendationMetric.PCA && !pcaComputed) {
-            cachedPca = cachedNormalized?.let { pcaProject(it, PCA_COMPONENT_COUNT) }
+            cachedPca =
+                cachedNormalizedRaw
+                    ?.let { pcaProject(it, PCA_COMPONENT_COUNT) }
+                    ?.mapValues { (_, values) -> RecommendationVector.of(values) }
             pcaComputed = true
         }
         return RecommendationSpace(
@@ -236,23 +273,31 @@ private object RecommendationSpaceCache {
     }
 }
 
+private data class ScoredTrack(
+    val track: Track,
+    val distance: Double,
+    val albumKey: AlbumKey?,
+    val listeningStats: TrackListeningStats?,
+)
+
 private fun distance(
     metric: RecommendationMetric,
     seed: Track,
     candidate: Track,
-    seedVector: List<Float>,
-    candidateVector: List<Float>,
+    seedVector: RecommendationVector,
+    candidateVector: RecommendationVector,
 ): Double {
     return when (metric) {
-        RecommendationMetric.EUCLIDEAN -> euclideanDistance(seedVector, candidateVector)
+        RecommendationMetric.EUCLIDEAN ->
+            euclideanDistance(seedVector.values, candidateVector.values)
         RecommendationMetric.COSINE -> cosineDistance(seedVector, candidateVector)
-        RecommendationMetric.PCA -> euclideanDistance(seedVector, candidateVector)
+        RecommendationMetric.PCA -> euclideanDistance(seedVector.values, candidateVector.values)
         RecommendationMetric.ARTIST_BLEND ->
             artistBlendedDistance(seed, candidate, cosineDistance(seedVector, candidateVector))
     }
 }
 
-private fun euclideanDistance(a: List<Float>, b: List<Float>): Double {
+private fun euclideanDistance(a: FloatArray, b: FloatArray): Double {
     var sum = 0.0
     for (i in 0 until minOf(a.size, b.size)) {
         val deviation = (a[i] - b[i]).toDouble()
@@ -261,13 +306,25 @@ private fun euclideanDistance(a: List<Float>, b: List<Float>): Double {
     return sqrt(sum)
 }
 
-private fun cosineDistance(a: List<Float>, b: List<Float>): Double {
+private fun cosineDistance(a: RecommendationVector, b: RecommendationVector): Double {
+    val aValues = a.values
+    val bValues = b.values
+    val length = minOf(aValues.size, bValues.size)
     var dot = 0.0
+    if (aValues.size == bValues.size) {
+        for (i in 0 until length) {
+            dot += aValues[i].toDouble() * bValues[i].toDouble()
+        }
+        val magnitude = a.normSqrt * b.normSqrt
+        if (magnitude == 0.0) return Double.MAX_VALUE
+        val similarity = dot / magnitude
+        return 1.0 - similarity.coerceIn(-1.0, 1.0)
+    }
     var normA = 0.0
     var normB = 0.0
-    for (i in 0 until minOf(a.size, b.size)) {
-        val x = a[i].toDouble()
-        val y = b[i].toDouble()
+    for (i in 0 until length) {
+        val x = aValues[i].toDouble()
+        val y = bValues[i].toDouble()
         dot += x * y
         normA += x * x
         normB += y * y
@@ -290,9 +347,9 @@ private const val PCA_CONVERGENCE = 1e-12
  * the reduced space. The noisier tail of the feature vector is dropped entirely.
  */
 private fun pcaProject(
-    normalized: Map<Long, List<Float>>,
+    normalized: Map<Long, FloatArray>,
     componentCount: Int,
-): Map<Long, List<Float>>? {
+): Map<Long, FloatArray>? {
     if (normalized.isEmpty()) return null
     val dim = normalized.values.first().size
     val count = normalized.size
@@ -300,11 +357,11 @@ private fun pcaProject(
     val covariance = Array(dim) { DoubleArray(dim) }
     val means = DoubleArray(dim)
     normalized.values.forEach { vector ->
-        for (i in 0 until dim) means[i] += (vector.getOrNull(i)?.toDouble() ?: 0.0)
+        for (i in 0 until dim) means[i] += vector.getOrElse(i) { 0f }.toDouble()
     }
     for (i in 0 until dim) means[i] /= count
     normalized.values.forEach { vector ->
-        val centered = DoubleArray(dim) { i -> (vector.getOrNull(i)?.toDouble() ?: 0.0) - means[i] }
+        val centered = DoubleArray(dim) { i -> vector.getOrElse(i) { 0f }.toDouble() - means[i] }
         for (i in 0 until dim) {
             for (j in 0 until dim) covariance[i][j] += centered[i] * centered[j]
         }
@@ -357,11 +414,12 @@ private fun pcaProject(
 
     val selected =
         (0 until dim).sortedByDescending { covariance[it][it] }.take(minOf(componentCount, dim))
-    return normalized.mapValues { (id, vector) ->
-        selected.map { k ->
+    return normalized.mapValues { (_, vector) ->
+        FloatArray(selected.size) { componentIndex ->
+            val k = selected[componentIndex]
             var projection = 0.0
             for (i in 0 until dim) {
-                projection += ((vector.getOrNull(i)?.toDouble() ?: 0.0) - means[i]) * v[i][k]
+                projection += (vector.getOrElse(i) { 0f }.toDouble() - means[i]) * v[i][k]
             }
             projection.toFloat()
         }
@@ -396,92 +454,153 @@ private const val RECENT_PLAY_PENALTY = 0.8
 private const val SKIP_RATE_PENALTY = 0.5
 private const val PLAY_COUNT_BONUS = 0.04
 
+private class DiversityMetadata(
+    val artistIds: IntArray,
+    val albumId: Int,
+    val genreIds: IntArray,
+)
+
 private fun rerankDiverse(
-    scored: List<Pair<Double, Track>>,
+    scored: List<ScoredTrack>,
     count: Int,
     maxTracksPerArtist: Int?,
     contextTracks: List<Track>,
-    history: ListeningHistory,
     now: Long,
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
-    val sorted = scored.sortedBy { it.first }
-    val finiteDistances = sorted.map { it.first }.filter { it.isFinite() }.sorted()
+    val sorted = scored.sortedBy { it.distance }
+    val finiteDistances = sorted.map { it.distance }.filter { it.isFinite() }.sorted()
     val median = if (finiteDistances.isEmpty()) 0.0 else finiteDistances[finiteDistances.size / 2]
     val penaltyScale = (abs(median) * 0.5).coerceAtLeast(1e-6)
 
-    val selectedIds = HashSet<Long>()
-    val selectedTracks = ArrayList<Track>(count)
-    val selectedArtists = HashSet<String>()
-    val selectedAlbums = HashSet<AlbumKey>()
-    val selectedGenreCounts = HashMap<String, Int>()
-    val artistCounts = HashMap<String, Int>()
+    // Resolve artist/album/genre strings to compact integer IDs once instead of hashing strings
+    // inside the selection loop. This keeps reranking free of per-candidate allocations.
+    val artistIds = HashMap<String, Int>()
+    val albumIds = HashMap<AlbumKey, Int>()
+    val genreIds = HashMap<String, Int>()
+    fun artistId(name: String): Int = artistIds.getOrPut(name) { artistIds.size }
+    fun albumId(key: AlbumKey?): Int =
+        if (key == null) -1 else albumIds.getOrPut(key) { albumIds.size }
+    fun genreId(name: String): Int = genreIds.getOrPut(name) { genreIds.size }
 
-    fun addContext(track: Track, countArtist: Boolean) {
-        selectedArtists.addAll(track.artists)
-        track.albumKey?.let { selectedAlbums.add(it) }
-        track.genres.forEach { genre ->
-            selectedGenreCounts[genre] = (selectedGenreCounts[genre] ?: 0) + 1
-        }
-        if (countArtist) {
-            track.artists.forEach { artist ->
-                artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
-            }
-        }
+    val contextMetadata = contextTracks.map { track ->
+        DiversityMetadata(
+            artistIds = track.artists.map(::artistId).toIntArray(),
+            albumId = albumId(track.albumKey),
+            genreIds = track.genres.map(::genreId).toIntArray(),
+        )
     }
-    contextTracks.forEach { addContext(it, countArtist = false) }
+
+    val candidateCount = sorted.size
+    val totalArtistReferences = sorted.sumOf { it.track.artists.size }
+    val totalGenreReferences = sorted.sumOf { it.track.genres.size }
+    val artistOffsets = IntArray(candidateCount + 1)
+    val genreOffsets = IntArray(candidateCount + 1)
+    val artistFlat = IntArray(totalArtistReferences)
+    val genreFlat = IntArray(totalGenreReferences)
+    val candidateAlbumIds = IntArray(candidateCount) { -1 }
+    val personalizationBonuses =
+        DoubleArray(candidateCount) { index ->
+            personalizationPenalty(sorted[index].listeningStats, now)
+        }
+
+    var artistPosition = 0
+    var genrePosition = 0
+    for (index in 0 until candidateCount) {
+        val track = sorted[index].track
+        artistOffsets[index] = artistPosition
+        for (artist in track.artists) {
+            artistFlat[artistPosition++] = artistId(artist)
+        }
+        genreOffsets[index] = genrePosition
+        for (genre in track.genres) {
+            genreFlat[genrePosition++] = genreId(genre)
+        }
+        candidateAlbumIds[index] = albumId(sorted[index].albumKey)
+    }
+    artistOffsets[candidateCount] = artistPosition
+    genreOffsets[candidateCount] = genrePosition
+
+    val selected = BooleanArray(candidateCount)
+    val selectedTracks = ArrayList<Track>(count)
+    val selectedArtist = BooleanArray(artistIds.size)
+    val selectedAlbum = BooleanArray(albumIds.size)
+    val selectedGenreCounts = IntArray(genreIds.size)
+    val artistCounts = IntArray(artistIds.size)
+
+    fun addContextMetadata(metadata: DiversityMetadata, countArtist: Boolean) {
+        for (id in metadata.artistIds) {
+            selectedArtist[id] = true
+            if (countArtist) artistCounts[id]++
+        }
+        if (metadata.albumId >= 0) selectedAlbum[metadata.albumId] = true
+        for (id in metadata.genreIds) selectedGenreCounts[id]++
+    }
+    for (metadata in contextMetadata) addContextMetadata(metadata, countArtist = false)
 
     while (selectedTracks.size < count) {
         var bestIndex = -1
         var bestScore = Double.POSITIVE_INFINITY
-        for (index in sorted.indices) {
-            val (baseDistance, track) = sorted[index]
-            if (track.id in selectedIds) continue
-            if (
-                maxTracksPerArtist != null &&
-                    track.artists.any { (artistCounts[it] ?: 0) >= maxTracksPerArtist }
-            ) {
-                continue
+        for (index in 0 until candidateCount) {
+            if (selected[index]) continue
+
+            val artistStart = artistOffsets[index]
+            val artistEnd = artistOffsets[index + 1]
+            if (maxTracksPerArtist != null) {
+                var reachedCap = false
+                for (position in artistStart until artistEnd) {
+                    if (artistCounts[artistFlat[position]] >= maxTracksPerArtist) {
+                        reachedCap = true
+                        break
+                    }
+                }
+                if (reachedCap) continue
             }
-            val penalty =
-                diversityPenalty(track, selectedArtists, selectedAlbums, selectedGenreCounts) +
-                    personalizationPenalty(history.entries[track.id], now)
-            val score = baseDistance + penaltyScale * penalty
+
+            var penalty = 0.0
+            for (position in artistStart until artistEnd) {
+                if (selectedArtist[artistFlat[position]]) {
+                    penalty += DIVERSITY_ARTIST_PENALTY
+                    break
+                }
+            }
+            val album = candidateAlbumIds[index]
+            if (album >= 0 && selectedAlbum[album]) penalty += DIVERSITY_ALBUM_PENALTY
+            val genreStart = genreOffsets[index]
+            val genreEnd = genreOffsets[index + 1]
+            if (genreStart < genreEnd) {
+                var shared = 0
+                for (position in genreStart until genreEnd) {
+                    shared += selectedGenreCounts[genreFlat[position]]
+                }
+                if (shared > DIVERSITY_MAX_SHARED_GENRES) {
+                    shared = DIVERSITY_MAX_SHARED_GENRES
+                }
+                if (shared > 0) penalty += shared * DIVERSITY_GENRE_PENALTY
+            }
+            val score =
+                sorted[index].distance + penaltyScale * (penalty + personalizationBonuses[index])
             if (bestIndex == -1 || score < bestScore) {
                 bestIndex = index
                 bestScore = score
             }
         }
         if (bestIndex == -1) break
-        val track = sorted[bestIndex].second
-        selectedIds.add(track.id)
+        selected[bestIndex] = true
+        val track = sorted[bestIndex].track
         selectedTracks.add(track)
-        addContext(track, countArtist = true)
+        for (position in artistOffsets[bestIndex] until artistOffsets[bestIndex + 1]) {
+            val id = artistFlat[position]
+            selectedArtist[id] = true
+            artistCounts[id]++
+        }
+        val album = candidateAlbumIds[bestIndex]
+        if (album >= 0) selectedAlbum[album] = true
+        for (position in genreOffsets[bestIndex] until genreOffsets[bestIndex + 1]) {
+            selectedGenreCounts[genreFlat[position]]++
+        }
     }
     return selectedTracks
-}
-
-private fun diversityPenalty(
-    track: Track,
-    selectedArtists: Set<String>,
-    selectedAlbums: Set<AlbumKey>,
-    selectedGenreCounts: Map<String, Int>,
-): Double {
-    if (selectedArtists.isEmpty() && selectedAlbums.isEmpty() && selectedGenreCounts.isEmpty()) {
-        return 0.0
-    }
-    var penalty = 0.0
-    if (track.artists.any { it in selectedArtists }) penalty += DIVERSITY_ARTIST_PENALTY
-    val album = track.albumKey
-    if (album != null && album in selectedAlbums) penalty += DIVERSITY_ALBUM_PENALTY
-    if (track.genres.isNotEmpty()) {
-        val shared =
-            track.genres
-                .sumOf { selectedGenreCounts[it] ?: 0 }
-                .coerceAtMost(DIVERSITY_MAX_SHARED_GENRES)
-        penalty += shared * DIVERSITY_GENRE_PENALTY
-    }
-    return penalty
 }
 
 private fun personalizationPenalty(stats: TrackListeningStats?, now: Long): Double {

@@ -21,10 +21,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.pm.ShortcutManagerCompat
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.UiManager
 import org.sunsetware.phocid.data.PlayerManager
@@ -112,26 +112,39 @@ fun trackMenuItems(
         if (uiManager.currentPreferences.blissAnalysisEnabled) {
             listOf(
                 MenuItem.Button(Strings[R.string.track_play_radio], Icons.Filled.Radio) {
-                    val preferences = uiManager.currentPreferences
-                    val seedArtistIds = track.artists.toSet()
-                    val excludeIds =
-                        if (preferences.radioPreferDifferentArtists) {
-                            uiManager.currentLibraryIndex.tracks.values
-                                .filter { other ->
-                                    other.artists.toSet().intersect(seedArtistIds).isNotEmpty()
-                                }
-                                .map { it.id }
-                                .toSet()
-                        } else {
-                            emptySet()
-                        }
-                    val libraryIndex = uiManager.currentLibraryIndex
-                    val analysisIndex = uiManager.currentAnalysisIndex
-                    val history = GlobalData.listeningHistory.value
-                    val now = System.currentTimeMillis()
                     uiManager.coroutineScope.launch {
+                        val preferences = uiManager.currentPreferences
+                        val libraryIndex = uiManager.currentLibraryIndex
+                        val analysisIndex = uiManager.currentAnalysisIndex
+                        val history = GlobalData.listeningHistory.value
                         val recommendations =
                             withContext(Dispatchers.Default) {
+                                val excludeIds =
+                                    if (
+                                        preferences.radioPreferDifferentArtists &&
+                                            track.artists.isNotEmpty()
+                                    ) {
+                                        // Use the library's artist index instead of scanning
+                                        // every track, while keeping the old exact-name match
+                                        // semantics for radio exclusions.
+                                        buildSet {
+                                            for (artistName in track.artists) {
+                                                val artist =
+                                                    libraryIndex.artists[artistName] ?: continue
+                                                for (other in artist.tracks) {
+                                                    if (
+                                                        other.artists.any {
+                                                            it == artistName
+                                                        }
+                                                    ) {
+                                                        add(other.id)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        emptySet()
+                                    }
                                 recommend(
                                     track,
                                     libraryIndex,
@@ -140,7 +153,7 @@ fun trackMenuItems(
                                     count = preferences.radioCount,
                                     metric = preferences.radioMetric,
                                     history = history,
-                                    now = now,
+                                    now = System.currentTimeMillis(),
                                 )
                             }
                         if (recommendations.isEmpty()) {
@@ -149,7 +162,7 @@ fun trackMenuItems(
                                     Strings[R.string.toast_radio_analysis_in_progress]
                                 } else {
                                     Strings[R.string.toast_radio_no_recommendations]
-                                }
+                                },
                             )
                         } else {
                             playerManager.setTracks(recommendations, 0)
