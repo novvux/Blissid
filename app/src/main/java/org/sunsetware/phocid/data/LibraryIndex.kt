@@ -84,6 +84,15 @@ enum class ArtworkType {
     NONE,
 }
 
+/**
+ * Legacy indexes predate [Track.artworkType], [Track.artworkSourcePath] and [Track.artworkHash], so
+ * decoding them leaves those fields at their defaults. Tracks that had artwork in the old index
+ * must be re-scanned once to populate the new fields; tracks without artwork are already complete.
+ */
+internal fun Track.canReuseArtworkMetadata(): Boolean {
+    return artworkType != ArtworkType.NONE || !hasArtwork
+}
+
 @Immutable
 @Serializable
 data class Track(
@@ -1435,7 +1444,11 @@ suspend fun scanTracks(
                         .let { FilenameUtils.separatorsToUnix(it) }
                 val oldIndex = old?.tracks?.get(id)
 
-                if (oldIndex?.version == trackVersion && oldIndex.path == path) {
+                if (
+                    oldIndex?.version == trackVersion &&
+                        oldIndex.path == path &&
+                        oldIndex.canReuseArtworkMetadata()
+                ) {
                     tracks += oldIndex
                 } else {
                     val size = cursor.getLong(ci[Media.SIZE]!!)
@@ -1582,8 +1595,14 @@ private val yearRegexes =
 
 class OptionalHash(val hash: Long?)
 
+data class ArtworkInfo(
+    val hasArtwork: Boolean,
+    val vibrantColor: Color?,
+    val mutedColor: Color?,
+)
+
 class ScanCache {
-    val palette = ConcurrentHashMap<String, Pair<Color?, Color?>>()
+    val artwork = ConcurrentHashMap<String, ArtworkInfo>()
     val folderFiles = ConcurrentHashMap<String, Array<File>>()
     val artworkHash = ConcurrentHashMap<String, OptionalHash>()
 }
@@ -1784,61 +1803,70 @@ private suspend fun scanTrack(
             else -> null
         }
 
-    val (vibrantColor, mutedColor) =
-        if (disableArtworkColorExtraction) {
-            null to null
-        } else if (cacheKey != null && scanCache.palette.containsKey(cacheKey)) {
-            scanCache.palette[cacheKey]!!
+    val artworkInfo =
+        if (cacheKey != null && scanCache.artwork.containsKey(cacheKey)) {
+            scanCache.artwork[cacheKey]!!
         } else {
-            try {
-                val model =
-                    ArtworkModel(
-                        type =
-                            when (resolvedArtwork.type) {
-                                ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                                ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                                ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
-                            },
-                        source = resolvedArtwork.source,
-                        hash = artworkHash,
-                        id = id,
-                        path = path,
-                    )
-                val request =
-                    ImageRequest.Builder(context)
-                        .data(model)
-                        .size(64, 64)
-                        .allowHardware(false)
-                        .build()
-                val bitmap = SingletonImageLoader.get(context).execute(request).image?.toBitmap()
-                val softwareBitmap =
-                    if (bitmap?.config == Bitmap.Config.HARDWARE) {
-                        bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                    } else bitmap
-                val palette =
-                    softwareBitmap
-                        ?.let { Palette.from(it) }
-                        ?.clearTargets()
-                        ?.apply {
-                            addTarget(Target.VIBRANT)
-                            addTarget(Target.MUTED)
-                        }
-                        ?.generate()
-                val vibrant = palette?.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) }
-                val muted = palette?.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) }
-                val result = vibrant to muted
-                if (cacheKey != null) {
-                    scanCache.palette[cacheKey] = result
+            val result =
+                try {
+                    val model =
+                        ArtworkModel(
+                            type =
+                                when (resolvedArtwork.type) {
+                                    ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+                                    ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+                                    ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+                                },
+                            source = resolvedArtwork.source,
+                            hash = artworkHash,
+                            id = id,
+                            path = path,
+                        )
+                    val request =
+                        ImageRequest.Builder(context)
+                            .data(model)
+                            .size(64, 64)
+                            .allowHardware(false)
+                            .build()
+                    val bitmap =
+                        SingletonImageLoader.get(context).execute(request).image?.toBitmap()
+                    if (bitmap == null) {
+                        ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
+                    } else {
+                        val softwareBitmap =
+                            if (bitmap.config == Bitmap.Config.HARDWARE) {
+                                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            } else {
+                                bitmap
+                            }
+                        val palette =
+                            if (disableArtworkColorExtraction) {
+                                null
+                            } else {
+                                Palette.from(softwareBitmap)
+                                    .clearTargets()
+                                    .apply {
+                                        addTarget(Target.VIBRANT)
+                                        addTarget(Target.MUTED)
+                                    }
+                                    .generate()
+                            }
+                        ArtworkInfo(
+                            hasArtwork = true,
+                            vibrantColor =
+                                palette?.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) },
+                            mutedColor =
+                                palette?.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) },
+                        )
+                    }
+                } catch (ex: Exception) {
+                    Log.e("Phocid", "Error loading artwork for $path", ex)
+                    ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
                 }
-                result
-            } catch (ex: Exception) {
-                Log.e("Phocid", "Error extracting palette for $path", ex)
-                val result = null to null
-                if (cacheKey != null) {
-                    scanCache.palette[cacheKey] = result
-                }
-                result
+            if (cacheKey != null) {
+                scanCache.artwork[cacheKey] = result
             }
+            result
         }
 
     return crudeTrack.copy(
@@ -1858,17 +1886,21 @@ private suspend fun scanTrack(
         bitDepth = bitDepth,
         unsyncedLyrics = unsyncedLyrics,
         comment = comment,
-        hasArtwork = true,
+        hasArtwork = artworkInfo.hasArtwork,
         artworkType =
-            when (resolvedArtwork.type) {
-                ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+            if (artworkInfo.hasArtwork) {
+                when (resolvedArtwork.type) {
+                    ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+                    ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+                    ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+                }
+            } else {
+                ArtworkType.NONE
             },
-        artworkSourcePath = resolvedArtwork.source,
-        vibrantColor = vibrantColor,
-        mutedColor = mutedColor,
-        artworkHash = artworkHash,
+        artworkSourcePath = if (artworkInfo.hasArtwork) resolvedArtwork.source else null,
+        vibrantColor = artworkInfo.vibrantColor,
+        mutedColor = artworkInfo.mutedColor,
+        artworkHash = if (artworkInfo.hasArtwork) artworkHash else null,
     )
 }
 

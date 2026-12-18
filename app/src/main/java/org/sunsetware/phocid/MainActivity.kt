@@ -57,8 +57,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import org.apache.commons.io.FilenameUtils
-import org.sunsetware.phocid.data.ArtworkModel
-import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.Preferences
@@ -66,6 +64,7 @@ import org.sunsetware.phocid.data.RealizedPlaylist
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.getArtworkColor
 import org.sunsetware.phocid.data.sorted
+import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.globals.SystemLocale
@@ -215,15 +214,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                                 indicesToPrefetch.distinct().forEach { idx ->
                                     val trackId = queue.getOrNull(idx) ?: return@forEach
                                     val track = library.tracks[trackId] ?: return@forEach
-                                    if (track.artworkType != ArtworkType.NONE) {
-                                        val model =
-                                            ArtworkModel(
-                                                type = track.artworkType,
-                                                source = track.artworkSourcePath,
-                                                hash = track.artworkHash,
-                                                id = track.id,
-                                                path = track.path,
-                                            )
+                                    track.toArtworkModel()?.let { model ->
                                         imageLoader.enqueue(
                                             ImageRequest.Builder(context).data(model).build(),
                                         )

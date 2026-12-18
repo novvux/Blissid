@@ -8,6 +8,7 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
+import coil3.map.FileMapper
 import coil3.request.Options
 import coil3.request.allowHardware
 import coil3.size.pxOrElse
@@ -49,6 +50,30 @@ data class ArtworkModel(
     }
 }
 
+/**
+ * Builds the Coil model for a track. Tracks indexed before artwork metadata was persisted have
+ * [Track.hasArtwork] set but [Track.artworkType] left at [ArtworkType.NONE]; fall back to
+ * MediaStore so their artwork still loads until the next scan refreshes the index.
+ */
+fun Track.toArtworkModel(): ArtworkModel? {
+    if (!hasArtwork && artworkType == ArtworkType.NONE) return null
+    val resolvedType = if (artworkType == ArtworkType.NONE) ArtworkType.MEDIA_STORE else artworkType
+    val resolvedSource =
+        when (resolvedType) {
+            ArtworkType.EXTERNAL -> artworkSourcePath
+            ArtworkType.EMBEDDED -> artworkSourcePath ?: path
+            ArtworkType.MEDIA_STORE -> artworkSourcePath ?: uri.toString()
+            ArtworkType.NONE -> null
+        }
+    return ArtworkModel(
+        type = resolvedType,
+        source = resolvedSource,
+        hash = artworkHash,
+        id = id,
+        path = path,
+    )
+}
+
 class TrackFetcher(
     private val data: ArtworkModel,
     private val options: Options,
@@ -59,14 +84,19 @@ class TrackFetcher(
         withContext(Dispatchers.IO) {
             val context = options.context
 
-            // 1. Direct Routing: If it's an external file, let Coil handle it natively
+            // 1. Direct Routing: If it's an external file, let Coil handle it natively.
+            // Coil maps File to a Uri through FileMapper before fetcher dispatch, so do the same
+            // here since we bypass the request pipeline.
             if (data.type == ArtworkType.EXTERNAL && data.source != null) {
                 val file = File(data.source)
                 if (file.exists()) {
-                    return@withContext imageLoader.components
-                        .newFetcher(file, options, imageLoader)
-                        ?.first
-                        ?.fetch()
+                    val fileUri = FileMapper().map(file, options)
+                    val result =
+                        imageLoader.components
+                            .newFetcher(fileUri, options, imageLoader)
+                            ?.first
+                            ?.fetch()
+                    if (result != null) return@withContext result
                 }
             }
 

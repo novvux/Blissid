@@ -23,9 +23,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import org.sunsetware.phocid.data.ArtworkColorPreference
-import org.sunsetware.phocid.data.ArtworkModel
-import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.getArtworkColor
+import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.ui.theme.LocalDarkTheme
 
 @Immutable
@@ -62,6 +61,18 @@ fun ArtworkImage(
             is Artwork.Track -> Icons.Outlined.MusicNote
             is Artwork.Icon -> artwork.icon
         }
+    val track = (artwork as? Artwork.Track)?.track
+    val artworkModel =
+        remember(
+            track?.id,
+            track?.hasArtwork,
+            track?.artworkType,
+            track?.artworkSourcePath,
+            track?.artworkHash,
+            track?.path,
+        ) {
+            track?.toArtworkModel()
+        }
 
     Box(modifier = modifier.clip(shape)) {
         val color =
@@ -70,23 +81,7 @@ fun ArtworkImage(
         val backgroundColor =
             if (darkTheme) lerp(color, Color.Black, 0.4f) else lerp(color, Color.White, 0.9f)
 
-        if (artwork is Artwork.Track && artwork.track.artworkType != ArtworkType.NONE) {
-            val artworkModel =
-                remember(
-                    artwork.track.artworkHash,
-                    artwork.track.artworkSourcePath,
-                    artwork.track.artworkType,
-                    artwork.track.id,
-                ) {
-                    ArtworkModel(
-                        type = artwork.track.artworkType,
-                        source = artwork.track.artworkSourcePath,
-                        hash = artwork.track.artworkHash,
-                        id = artwork.track.id,
-                        path = artwork.track.path,
-                    )
-                }
-
+        if (artworkModel != null) {
             val context = LocalContext.current
             val request =
                 remember(artworkModel) {

@@ -22,6 +22,7 @@ import org.sunsetware.phocid.data.ArtworkModel
 import org.sunsetware.phocid.data.ArtworkSourceType
 import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.resolveArtworkSource
+import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.globals.GlobalData
 
 @UnstableApi
@@ -77,32 +78,25 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
                 val track = if (id != -1L) GlobalData.libraryIndex.value.tracks[id] else null
 
                 val model: Any =
-                    if (track != null && track.hasArtwork) {
-                        ArtworkModel(
-                            type = track.artworkType,
-                            source = track.artworkSourcePath,
-                            hash = track.artworkHash,
-                            id = track.id,
-                            path = track.path,
-                        )
-                    } else if (path != null) {
-                        // Fallback discovery if index is not ready
-                        val resolved = resolveArtworkSource(path, uri)
-                        ArtworkModel(
-                            type =
-                                when (resolved.type) {
-                                    ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                                    ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                                    ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
-                                },
-                            source = resolved.source,
-                            hash = null,
-                            id = id,
-                            path = path,
-                        )
-                    } else {
-                        uri
-                    }
+                    track?.toArtworkModel()
+                        ?: if (path != null) {
+                            // Fallback discovery if index is not ready
+                            val resolved = resolveArtworkSource(path, uri)
+                            ArtworkModel(
+                                type =
+                                    when (resolved.type) {
+                                        ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+                                        ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+                                        ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+                                    },
+                                source = resolved.source,
+                                hash = null,
+                                id = id,
+                                path = path,
+                            )
+                        } else {
+                            uri
+                        }
 
                 val request =
                     ImageRequest.Builder(context)

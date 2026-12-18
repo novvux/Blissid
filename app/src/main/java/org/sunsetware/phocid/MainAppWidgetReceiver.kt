@@ -62,10 +62,10 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.sunsetware.phocid.data.ArtworkModel
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.WidgetLayout
 import org.sunsetware.phocid.data.getArtworkColor
+import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.theme.Typography
@@ -103,15 +103,7 @@ class MainAppWidget : GlanceAppWidget() {
                             playerState.actualPlayQueue.getOrNull(playerState.currentIndex),
                         ]
                 track to
-                    track?.let {
-                        val model =
-                            ArtworkModel(
-                                type = it.artworkType,
-                                source = it.artworkSourcePath,
-                                hash = it.artworkHash,
-                                id = it.id,
-                                path = it.path,
-                            )
+                    track?.toArtworkModel()?.let { model ->
                         val limit = preferences.widgetArtworkResolutionLimit
                         val request =
                             ImageRequest.Builder(context)
