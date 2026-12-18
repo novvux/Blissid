@@ -24,9 +24,9 @@ If your problem is not covered by this page, you can create an https://github.co
 Indexing all local tracks is very cpu hungry, so it takes 20 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
 * Different recommendation generation algorithms (Euclidean, Cosine, Jacobi and Artist blend)
 * Daily generated mix from your favorite music
-* Statistics for extra accuracy
+* Statistics for extra recommendation accuracy
 * Recents playlist for quick rewind
-* Interface optimizations for less battery usage
+* Many render and multithreading optimizations for lower startup time and lower battery usage
 
 == Reimplemented from other forks (mainly from LontraMusic)
 
@@ -54,7 +54,6 @@ The best metadata support library I could find is still buggy; I recommend using
 * Deleting files
 * Anything that requires an internet connection
 * Lock screen
-* Playback statistics
 
 == Reporting a crash
 
