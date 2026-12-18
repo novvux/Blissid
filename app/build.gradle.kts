@@ -98,6 +98,7 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.jaudiotagger)
     implementation(libs.reorderable)
+    implementation(libs.coil)
     //noinspection UseTomlInstead
     implementation("org.sunsetware.omio:omio")
 

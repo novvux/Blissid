@@ -15,11 +15,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import org.sunsetware.phocid.data.ArtworkColorPreference
-import org.sunsetware.phocid.data.HighResArtworkPreference
 import org.sunsetware.phocid.data.PlayerState
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.ui.components.Artwork
-import org.sunsetware.phocid.ui.components.ArtworkCache
 import org.sunsetware.phocid.ui.components.ArtworkImage
 import org.sunsetware.phocid.ui.components.BinaryDragState
 import org.sunsetware.phocid.ui.components.DragLock
@@ -30,9 +28,7 @@ sealed class PlayerScreenArtwork {
     @Composable
     abstract fun Compose(
         playerTransientStateVersion: Long,
-        carouselArtworkCache: ArtworkCache,
         swipeThreshold: Dp,
-        highResArtworkPreference: HighResArtworkPreference,
         artworkColorPreference: ArtworkColorPreference,
         playerState: PlayerState,
         playerScreenDragState: BinaryDragState,
@@ -49,9 +45,7 @@ object PlayerScreenArtworkDefault : PlayerScreenArtwork() {
     @Composable
     override fun Compose(
         playerTransientStateVersion: Long,
-        carouselArtworkCache: ArtworkCache,
         swipeThreshold: Dp,
-        highResArtworkPreference: HighResArtworkPreference,
         artworkColorPreference: ArtworkColorPreference,
         playerState: PlayerState,
         playerScreenDragState: BinaryDragState,
@@ -93,8 +87,7 @@ object PlayerScreenArtworkDefault : PlayerScreenArtwork() {
                     shape = RoundedCornerShape(0.dp),
                     modifier =
                         Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true).fillMaxSize(),
-                    highRes = highResArtworkPreference.player,
-                    highResCache = carouselArtworkCache,
+                    sticky = true,
                 )
             }
         }

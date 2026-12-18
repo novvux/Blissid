@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
-import android.util.LruCache
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -53,16 +52,20 @@ import androidx.glance.text.Text
 import androidx.glance.unit.ColorProvider
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.google.common.util.concurrent.MoreExecutors
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.sunsetware.phocid.data.ArtworkModel
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.WidgetLayout
 import org.sunsetware.phocid.data.getArtworkColor
-import org.sunsetware.phocid.data.loadArtwork
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.theme.Typography
@@ -77,30 +80,17 @@ import org.sunsetware.phocid.ui.theme.primaryLight
 import org.sunsetware.phocid.ui.theme.surfaceDark
 import org.sunsetware.phocid.ui.theme.surfaceLight
 import org.sunsetware.phocid.ui.theme.toGlanceStyle
-import org.sunsetware.phocid.utils.Boxed
 import org.sunsetware.phocid.utils.combine
 
 class MainAppWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = MainAppWidget()
 }
 
-private data class WidgetArtworkKey(
-    val artworkKey: String,
-    val highRes: Boolean,
-    val sizeLimit: Int,
-    val crop: Boolean,
-)
-
-// Shared by all tracks in an album folder, like the palette cache in LibraryIndex.
-private val widgetArtworkCache = LruCache<WidgetArtworkKey, Boxed<Bitmap?>>(4)
-
 class MainAppWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        while (!GlobalData.initialized.get()) {
-            delay(1)
-        }
+        GlobalData.initialized.await()
         val coroutineScope = CoroutineScope(coroutineContext + Dispatchers.IO)
         val trackAndArtworkState =
             GlobalData.libraryIndex.combine(
@@ -114,28 +104,23 @@ class MainAppWidget : GlanceAppWidget() {
                         ]
                 track to
                     track?.let {
-                        val key =
-                            WidgetArtworkKey(
-                                it.path?.substringBeforeLast('/') ?: it.id.toString(),
-                                preferences.highResArtworkPreference.player,
-                                preferences.widgetArtworkResolutionLimit,
-                                preferences.widgetLayout.standaloneArtwork,
+                        val model =
+                            ArtworkModel(
+                                type = it.artworkType,
+                                source = it.artworkSourcePath,
+                                hash = it.artworkHash,
+                                id = it.id,
+                                path = it.path,
                             )
-                        val cached = widgetArtworkCache.get(key)
-                        if (cached != null) {
-                            cached.value
-                        } else {
-                            loadArtwork(
-                                    context,
-                                    it.id,
-                                    it.path,
-                                    preferences.highResArtworkPreference.player,
-                                    preferences.widgetArtworkResolutionLimit,
-                                    preferences.widgetLayout.standaloneArtwork,
-                                )
-                                .also { bitmap ->
-                                    widgetArtworkCache.put(key, Boxed(bitmap))
-                                }
+                        val limit = preferences.widgetArtworkResolutionLimit
+                        val request =
+                            ImageRequest.Builder(context)
+                                .data(model)
+                                .size(limit, limit)
+                                .allowHardware(false)
+                                .build()
+                        runBlocking {
+                            SingletonImageLoader.get(context).execute(request).image?.toBitmap()
                         }
                     }
             }

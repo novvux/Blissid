@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media
 import android.util.Log
@@ -18,6 +19,10 @@ import androidx.core.database.getLongOrNull
 import androidx.core.database.getStringOrNull
 import androidx.palette.graphics.Palette
 import androidx.palette.graphics.Target
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.ibm.icu.text.Collator
 import com.ibm.icu.util.CaseInsensitiveString
 import java.io.File
@@ -70,6 +75,14 @@ import org.sunsetware.phocid.utils.mode
 import org.sunsetware.phocid.utils.modeOrNull
 import org.sunsetware.phocid.utils.trimAndNormalize
 
+@Serializable
+enum class ArtworkType {
+    EMBEDDED,
+    EXTERNAL,
+    MEDIA_STORE,
+    NONE,
+}
+
 @Immutable
 @Serializable
 data class Track(
@@ -95,6 +108,9 @@ data class Track(
     val bitRate: Long,
     val bitDepth: Int,
     val hasArtwork: Boolean,
+    val artworkType: ArtworkType = ArtworkType.NONE,
+    val artworkSourcePath: String? = null,
+    val artworkHash: Long? = null,
     @Serializable(with = ColorSerializer::class) val vibrantColor: Color?,
     @Serializable(with = ColorSerializer::class) val mutedColor: Color?,
     val unsyncedLyrics: String?,
@@ -354,6 +370,9 @@ val InvalidTrack =
         0,
         0,
         false,
+        ArtworkType.NONE,
+        null,
+        null,
         null,
         null,
         null,
@@ -1405,6 +1424,9 @@ suspend fun scanTracks(
                             unsyncedLyrics = null as String?,
                             comment = null as String?,
                             hasArtwork = false,
+                            artworkType = ArtworkType.NONE,
+                            artworkSourcePath = null,
+                            artworkHash = null,
                             vibrantColor = null,
                             mutedColor = null,
                         )
@@ -1419,11 +1441,14 @@ suspend fun scanTracks(
                 .let { it.availMem - it.threshold }
         val processorCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val overheadFactor = 3.0
+        // Cap estimated track size to 50MB so giant files don't collapse parallelism to 1
+        val effectiveTrackSize =
+            maxSize.coerceAtMost(50L * 1024L * 1024L).coerceAtLeast(5L * 1024L * 1024L)
         // Cast to double to prevent division by zero
         val parallelism =
             if (maxSize == 0L) 1
             else
-                floor(freeMemory.toDouble() / maxSize / overheadFactor)
+                floor(freeMemory.toDouble() / effectiveTrackSize / overheadFactor)
                     .toInt()
                     .coerceInOrMin(1, min(processorCount, 4))
         Log.d(
@@ -1432,7 +1457,9 @@ suspend fun scanTracks(
         )
         val progressCurrent = AtomicInteger(0)
         val progressTotal = crudeTracks.size
-        val artworkPaletteCache = ConcurrentHashMap<String, ArtworkPalette>()
+
+        val scanCache = ScanCache()
+
         coroutineScope {
             val jobs =
                 (0..<parallelism).map {
@@ -1453,7 +1480,7 @@ suspend fun scanTracks(
                                         genreSeparators,
                                         genreSeparatorExceptions,
                                         crudeTrack,
-                                        artworkPaletteCache,
+                                        scanCache,
                                     )
                                 tracks += track
                                 if (writer != null) pendingCheckpointTracks += track
@@ -1500,18 +1527,20 @@ private val yearRegexes =
         Regex("^.*?(?<year>[0-9]+).*?$"),
     )
 
-private data class ArtworkPalette(
-    val hasArtwork: Boolean,
-    val vibrantColor: Color?,
-    val mutedColor: Color?,
-)
+class OptionalHash(val hash: Long?)
+
+class ScanCache {
+    val palette = ConcurrentHashMap<String, Pair<Color?, Color?>>()
+    val folderFiles = ConcurrentHashMap<String, Array<File>>()
+    val artworkHash = ConcurrentHashMap<String, OptionalHash>()
+}
 
 /**
  * Issue #84: some systems might report incorrect durations, but Jaudiotagger only has second-level
  * precision and might be unreliable while OpusMetadataIo will take 100x time to read the duration,
  * so we need to manually extract duration if and only if MediaStore isn't working.
  */
-private fun scanTrack(
+private suspend fun scanTrack(
     context: Context,
     advancedMetadataExtraction: Boolean,
     disableArtworkColorExtraction: Boolean,
@@ -1520,7 +1549,7 @@ private fun scanTrack(
     genreSeparators: List<String>,
     genreSeparatorExceptions: List<String>,
     crudeTrack: Track,
-    artworkPaletteCache: ConcurrentHashMap<String, ArtworkPalette>,
+    scanCache: ScanCache,
 ): Track {
     val id = crudeTrack.id
     val path = crudeTrack.path
@@ -1692,39 +1721,73 @@ private fun scanTrack(
     albumArtists = splitArtists(null, albumArtists, artistSeparators, artistSeparatorExceptions)
     genres = splitGenres(genres, genreSeparators, genreSeparatorExceptions)
 
-    // Artwork and its palette are shared by all tracks in an album folder. Loading and
-    // analysing it once per folder instead of once per track saves a lot of work on a full scan.
-    val artworkKey = File(path).parent ?: path
-    val artworkPalette =
-        artworkPaletteCache[artworkKey]
-            ?: run {
-                val artwork = loadArtwork(context, id, path, false, 64)
-                if (artwork == null) {
-                    // Do not cache a miss: another track in the same folder may have artwork.
-                    ArtworkPalette(hasArtwork = false, vibrantColor = null, mutedColor = null)
-                } else {
-                    val palette =
-                        if (disableArtworkColorExtraction) null
-                        else
-                            Palette.from(artwork)
-                                .clearTargets()
-                                .apply {
-                                    addTarget(Target.VIBRANT)
-                                    addTarget(Target.MUTED)
-                                }
-                                .generate()
-                    val result =
-                        ArtworkPalette(
-                            hasArtwork = true,
-                            vibrantColor =
-                                palette?.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) },
-                            mutedColor =
-                                palette?.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) },
-                        )
-                    artworkPaletteCache.putIfAbsent(artworkKey, result)
-                    result
+    val artworkHash =
+        scanCache.artworkHash.getOrPut(path) { OptionalHash(getEmbeddedArtworkHash(path)) }.hash
+    val resolvedArtwork = resolveArtworkSource(path, crudeTrack.uri, scanCache)
+
+    val cacheKey =
+        when (resolvedArtwork.type) {
+            ArtworkSourceType.EMBEDDED -> artworkHash?.let { "hash_$it" }
+            ArtworkSourceType.EXTERNAL -> resolvedArtwork.source
+            else -> null
+        }
+
+    val (vibrantColor, mutedColor) =
+        if (disableArtworkColorExtraction) {
+            null to null
+        } else if (cacheKey != null && scanCache.palette.containsKey(cacheKey)) {
+            scanCache.palette[cacheKey]!!
+        } else {
+            try {
+                val model =
+                    ArtworkModel(
+                        type =
+                            when (resolvedArtwork.type) {
+                                ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+                                ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+                                ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+                            },
+                        source = resolvedArtwork.source,
+                        hash = artworkHash,
+                        id = id,
+                        path = path,
+                    )
+                val request =
+                    ImageRequest.Builder(context)
+                        .data(model)
+                        .size(64, 64)
+                        .allowHardware(false)
+                        .build()
+                val bitmap = SingletonImageLoader.get(context).execute(request).image?.toBitmap()
+                val softwareBitmap =
+                    if (bitmap?.config == Bitmap.Config.HARDWARE) {
+                        bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                    } else bitmap
+                val palette =
+                    softwareBitmap
+                        ?.let { Palette.from(it) }
+                        ?.clearTargets()
+                        ?.apply {
+                            addTarget(Target.VIBRANT)
+                            addTarget(Target.MUTED)
+                        }
+                        ?.generate()
+                val vibrant = palette?.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) }
+                val muted = palette?.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) }
+                val result = vibrant to muted
+                if (cacheKey != null) {
+                    scanCache.palette[cacheKey] = result
                 }
+                result
+            } catch (ex: Exception) {
+                Log.e("Phocid", "Error extracting palette for $path", ex)
+                val result = null to null
+                if (cacheKey != null) {
+                    scanCache.palette[cacheKey] = result
+                }
+                result
             }
+        }
 
     return crudeTrack.copy(
         title = title,
@@ -1743,9 +1806,17 @@ private fun scanTrack(
         bitDepth = bitDepth,
         unsyncedLyrics = unsyncedLyrics,
         comment = comment,
-        hasArtwork = artworkPalette.hasArtwork,
-        vibrantColor = artworkPalette.vibrantColor,
-        mutedColor = artworkPalette.mutedColor,
+        hasArtwork = true,
+        artworkType =
+            when (resolvedArtwork.type) {
+                ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+                ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+                ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+            },
+        artworkSourcePath = resolvedArtwork.source,
+        vibrantColor = vibrantColor,
+        mutedColor = mutedColor,
+        artworkHash = artworkHash,
     )
 }
 

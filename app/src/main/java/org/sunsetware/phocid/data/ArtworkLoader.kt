@@ -52,6 +52,98 @@ private val imageMimeTypes =
 
 private val cachedScreenSize = AtomicInteger(0)
 
+enum class ArtworkSourceType {
+    EMBEDDED,
+    EXTERNAL,
+    MEDIA_STORE,
+}
+
+data class ResolvedArtwork(
+    val type: ArtworkSourceType,
+    val source: String,
+)
+
+fun resolveArtworkSource(
+    path: String?,
+    uri: Uri,
+    scanCache: ScanCache? = null,
+): ResolvedArtwork {
+    if (path != null) {
+        // 1. Check embedded
+        val extension = FilenameUtils.getExtension(path).lowercase()
+        val hasEmbedded =
+            try {
+                if (extension == "opus" || extension == "ogg") {
+                    FileInputStream(File(path)).buffered().use { stream ->
+                        val metadata = readOpusMetadata(stream, false)
+                        metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE]?.any { block ->
+                            decodeMetadataBlockPicture(block)?.let {
+                                imageMimeTypes.contains(it.mimeType.trimAndNormalize())
+                            } ?: false
+                        } ?: false
+                    }
+                } else {
+                    AudioFileIO.read(File(path)).tag.firstArtwork != null
+                }
+            } catch (_: Exception) {
+                false
+            }
+        if (hasEmbedded) return ResolvedArtwork(ArtworkSourceType.EMBEDDED, path)
+
+        // 2. Check external artwork file (e.g. trackName.jpg, cover.jpg, folder.jpg)
+        val externalFile = findExternalArtworkFile(path, scanCache)
+        if (externalFile != null) {
+            return ResolvedArtwork(ArtworkSourceType.EXTERNAL, externalFile.absolutePath)
+        }
+    }
+
+    // 3. Fallback to MediaStore
+    return ResolvedArtwork(ArtworkSourceType.MEDIA_STORE, uri.toString())
+}
+
+private fun findExternalArtworkFile(path: String?, scanCache: ScanCache? = null): File? {
+    if (path == null) return null
+
+    val trackName = FilenameUtils.getBaseName(path)
+    val directoryName = FilenameUtils.getName(FilenameUtils.getPathNoEndSeparator(path))
+    val folderPath = FilenameUtils.getPath(path)
+
+    val files =
+        if (scanCache != null) {
+            scanCache.folderFiles.getOrPut(folderPath) {
+                try {
+                    File(folderPath).listFiles() ?: emptyArray()
+                } catch (_: Exception) {
+                    emptyArray()
+                }
+            }
+        } else {
+            try {
+                File(folderPath).listFiles() ?: emptyArray()
+            } catch (_: Exception) {
+                emptyArray()
+            }
+        }
+
+    return files
+        .mapNotNull { file ->
+            val name = file.nameWithoutExtension
+            val extension = file.extension
+            val extensionScore =
+                imageFileExtensionScores[extension.lowercase()] ?: return@mapNotNull null
+            val nameScore =
+                when {
+                    name.equals(trackName, true) -> 999
+                    name.equals(directoryName, true) -> 998
+                    else -> imageFileNameScores[name.lowercase()] ?: return@mapNotNull null
+                }
+            file to (nameScore * 1000 + extensionScore)
+        }
+        .sortedByDescending { it.second }
+        .firstOrNull()
+        ?.first
+}
+
 fun loadArtwork(
     context: Context,
     uri: Uri,
@@ -59,6 +151,7 @@ fun loadArtwork(
     highRes: Boolean = false,
     sizeLimit: Int? = null,
     crop: Boolean = false,
+    allowHardware: Boolean = true,
 ): Bitmap? {
     val forcedSizeLimit =
         sizeLimit
@@ -74,12 +167,12 @@ fun loadArtwork(
             }
 
     return if (highRes) {
-        loadWithLibrary(path, forcedSizeLimit, crop)
-            ?: loadExternal(path, forcedSizeLimit, crop)
+        loadWithLibrary(path, forcedSizeLimit, crop, allowHardware)
+            ?: loadExternal(path, forcedSizeLimit, crop, allowHardware)
             ?: loadWithContentResolver(context, uri, forcedSizeLimit, crop)
     } else {
         loadWithContentResolver(context, uri, forcedSizeLimit, crop)
-            ?: loadExternal(path, forcedSizeLimit, crop)
+            ?: loadExternal(path, forcedSizeLimit, crop, allowHardware)
     }
 }
 
@@ -90,6 +183,7 @@ fun loadArtwork(
     highRes: Boolean = false,
     sizeLimit: Int? = null,
     crop: Boolean = false,
+    allowHardware: Boolean = true,
 ): Bitmap? {
     return loadArtwork(
         context,
@@ -98,10 +192,46 @@ fun loadArtwork(
         highRes,
         sizeLimit,
         crop,
+        allowHardware,
     )
 }
 
-private fun loadWithLibrary(path: String?, sizeLimit: Int?, crop: Boolean): Bitmap? {
+fun getEmbeddedArtworkHash(path: String?): Long? {
+    return try {
+        requireNotNull(path)
+        val extension = FilenameUtils.getExtension(path).lowercase()
+        val data =
+            if (extension == "opus" || extension == "ogg") {
+                try {
+                    val metadata =
+                        FileInputStream(File(path)).buffered().use { stream ->
+                            readOpusMetadata(stream, false)
+                        }
+                    requireNotNull(metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE])
+                        .firstNotNullOf { block ->
+                            decodeMetadataBlockPicture(block)?.takeIf {
+                                imageMimeTypes.contains(it.mimeType.trimAndNormalize())
+                            }
+                        }
+                        .data
+                } catch (_: Exception) {
+                    AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
+                }
+            } else {
+                AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
+            }
+        data.contentHashCode().toLong()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun loadWithLibrary(
+    path: String?,
+    sizeLimit: Int?,
+    crop: Boolean,
+    allowHardware: Boolean = true,
+): Bitmap? {
     return try {
         requireNotNull(path)
         val extension = FilenameUtils.getExtension(path).lowercase()
@@ -127,7 +257,12 @@ private fun loadWithLibrary(path: String?, sizeLimit: Int?, crop: Boolean): Bitm
             } else {
                 AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
             }
-        decodeBitmap(data.let(ByteBuffer::wrap).let(ImageDecoder::createSource), sizeLimit, crop)
+        decodeBitmap(
+            data.let(ByteBuffer::wrap).let(ImageDecoder::createSource),
+            sizeLimit,
+            crop,
+            allowHardware,
+        )
     } catch (_: Exception) {
         null
     }
@@ -156,7 +291,12 @@ private fun loadWithContentResolver(
     }
 }
 
-private fun loadExternal(path: String?, sizeLimit: Int?, crop: Boolean): Bitmap? {
+private fun loadExternal(
+    path: String?,
+    sizeLimit: Int?,
+    crop: Boolean,
+    allowHardware: Boolean = true,
+): Bitmap? {
     if (path == null) return null
 
     val trackName = FilenameUtils.getBaseName(path)
@@ -185,14 +325,21 @@ private fun loadExternal(path: String?, sizeLimit: Int?, crop: Boolean): Bitmap?
         }
         .sortedByDescending { it.second }
         .firstNotNullOfOrNull { (file, _) ->
-            decodeBitmap(ImageDecoder.createSource(file), sizeLimit, crop)
+            decodeBitmap(ImageDecoder.createSource(file), sizeLimit, crop, allowHardware)
         }
 }
 
-private fun decodeBitmap(source: ImageDecoder.Source, sizeLimit: Int?, crop: Boolean): Bitmap? {
+private fun decodeBitmap(
+    source: ImageDecoder.Source,
+    sizeLimit: Int?,
+    crop: Boolean,
+    allowHardware: Boolean = true,
+): Bitmap? {
     return try {
-        ImageDecoder.decodeBitmap(source) { decoder, info, source ->
-            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator =
+                if (allowHardware) ImageDecoder.ALLOCATOR_DEFAULT
+                else ImageDecoder.ALLOCATOR_SOFTWARE
 
             val resizeFactor =
                 sizeLimit?.toFloat()?.div(max(info.size.width, info.size.height))?.takeIf {

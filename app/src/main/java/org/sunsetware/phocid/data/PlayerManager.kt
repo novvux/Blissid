@@ -8,19 +8,19 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.core.content.ContextCompat
-import androidx.core.os.bundleOf
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.sunsetware.phocid.AUDIO_SESSION_ID_KEY
 import org.sunsetware.phocid.PlaybackService
 import org.sunsetware.phocid.SET_TIMER_COMMAND
@@ -51,19 +51,21 @@ class PlayerManager(
         val sessionToken =
             SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
-        val completed = AtomicBoolean(false)
-        controllerFuture.addListener(
-            {
-                mediaController = controllerFuture.get()
-                mediaController.prepare()
-                completed.set(true)
-            },
-            ContextCompat.getMainExecutor(context),
-        )
-
-        while (!completed.get()) {
-            delay(1)
-        }
+        val controller =
+            suspendCancellableCoroutine<MediaController> { continuation ->
+                controllerFuture.addListener(
+                    {
+                        try {
+                            continuation.resume(controllerFuture.get())
+                        } catch (ex: Exception) {
+                            continuation.resumeWithException(ex)
+                        }
+                    },
+                    ContextCompat.getMainExecutor(context),
+                )
+            }
+        mediaController = controller
+        mediaController.prepare()
     }
 
     private fun updateTransientState() {
@@ -250,20 +252,20 @@ class PlayerManager(
     fun setTimer(settings: PlayerTimerSettings) {
         mediaController.sendCustomCommand(
             SessionCommand(SET_TIMER_COMMAND, Bundle.EMPTY),
-            bundleOf(
-                Pair(
+            Bundle().apply {
+                putLong(
                     TIMER_TARGET_KEY,
                     SystemClock.elapsedRealtime() + settings.duration.inWholeMilliseconds,
-                ),
-                Pair(TIMER_FINISH_LAST_TRACK_KEY, settings.finishLastTrack),
-            ),
+                )
+                putBoolean(TIMER_FINISH_LAST_TRACK_KEY, settings.finishLastTrack)
+            },
         )
     }
 
     fun cancelTimer() {
         mediaController.sendCustomCommand(
             SessionCommand(SET_TIMER_COMMAND, Bundle.EMPTY),
-            bundleOf(Pair(TIMER_TARGET_KEY, -1)),
+            Bundle().apply { putLong(TIMER_TARGET_KEY, -1) },
         )
     }
 

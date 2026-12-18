@@ -38,6 +38,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewModelScope
+import androidx.media3.common.Player
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
@@ -52,6 +55,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import org.apache.commons.io.FilenameUtils
+import org.sunsetware.phocid.data.ArtworkModel
+import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.Preferences
@@ -73,6 +78,7 @@ import org.sunsetware.phocid.ui.views.player.PlayerScreen
 import org.sunsetware.phocid.utils.combine
 import org.sunsetware.phocid.utils.roundToIntOrZero
 import org.sunsetware.phocid.utils.trimAndNormalize
+import org.sunsetware.phocid.utils.wrap
 
 class MainActivity : ComponentActivity(), IntentLauncher {
     private val launchIntent = AtomicReference<Intent>(null)
@@ -173,6 +179,50 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                     playerScreenDragState.coroutineScope = WeakReference(coroutineScope)
                     uiManager.playerScreenQueueDragState.coroutineScope =
                         WeakReference(coroutineScope)
+                }
+
+                LaunchedEffect(viewModel.playerManager.state, viewModel.libraryIndex) {
+                    val context = this@MainActivity
+                    val imageLoader = SingletonImageLoader.get(context)
+                    viewModel.playerManager.state
+                        .combine(
+                            this,
+                            viewModel.libraryIndex,
+                        ) { state, library ->
+                            val queue = state.actualPlayQueue
+                            if (queue.isNotEmpty()) {
+                                val curr = state.currentIndex
+                                val repeat = state.repeat != Player.REPEAT_MODE_OFF
+                                val indicesToPrefetch =
+                                    listOfNotNull(
+                                        (curr - 2).wrap(queue.size, repeat),
+                                        (curr - 1).wrap(queue.size, repeat),
+                                        curr,
+                                        (curr + 1).wrap(queue.size, repeat),
+                                        (curr + 2).wrap(queue.size, repeat),
+                                        (curr + 3).wrap(queue.size, repeat),
+                                    )
+
+                                indicesToPrefetch.distinct().forEach { idx ->
+                                    val trackId = queue.getOrNull(idx) ?: return@forEach
+                                    val track = library.tracks[trackId] ?: return@forEach
+                                    if (track.artworkType != ArtworkType.NONE) {
+                                        val model =
+                                            ArtworkModel(
+                                                type = track.artworkType,
+                                                source = track.artworkSourcePath,
+                                                hash = track.artworkHash,
+                                                id = track.id,
+                                                path = track.path,
+                                            )
+                                        imageLoader.enqueue(
+                                            ImageRequest.Builder(context).data(model).build()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        .collect()
                 }
 
                 var blissPromptPending by remember { mutableStateOf(false) }

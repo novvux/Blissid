@@ -12,7 +12,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
-import androidx.core.os.bundleOf
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -88,9 +87,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        while (!GlobalData.initialized.get()) {
-            Thread.sleep(1)
-        }
+        runBlocking { GlobalData.initialized.await() }
 
         val player =
             CustomizedPlayer(
@@ -157,7 +154,9 @@ class PlaybackService : MediaLibraryService() {
                     ),
                 )
                 .setBitmapLoader(CustomizedBitmapLoader(this))
-                .setSessionExtras(bundleOf(AUDIO_SESSION_ID_KEY to player.inner.audioSessionId))
+                .setSessionExtras(
+                    Bundle().apply { putInt(AUDIO_SESSION_ID_KEY, player.inner.audioSessionId) },
+                )
                 .setMediaButtonPreferences(commandButtons(player))
                 .build()
 
@@ -290,7 +289,7 @@ class PlaybackService : MediaLibraryService() {
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
                     )
                 ) {
-                    runBlocking {
+                    mainScope.launch {
                         timerMutex.withLock {
                             if (
                                 timerTarget >= 0 &&
@@ -509,7 +508,7 @@ class PlaybackService : MediaLibraryService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
             ): ConnectionResult {
-                return ConnectionResult.AcceptedResultBuilder(session)
+                return ConnectionResult.AcceptedResultBuilder(session, controller)
                     .setAvailableSessionCommands(
                         ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                             .addSessionCommands(
@@ -583,7 +582,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun onSetTimer(player: CustomizedPlayer, session: MediaSession, args: Bundle) {
-        runBlocking {
+        mainScope.launch {
             timerMutex.withLock {
                 val target = args.getLong(TIMER_TARGET_KEY, -1)
                 val finishLastTrack = args.getBoolean(TIMER_FINISH_LAST_TRACK_KEY, true)

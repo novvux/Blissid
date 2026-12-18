@@ -111,7 +111,6 @@ import org.sunsetware.phocid.MainViewModel
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.TNUM
 import org.sunsetware.phocid.data.ArtworkColorPreference
-import org.sunsetware.phocid.data.HighResArtworkPreference
 import org.sunsetware.phocid.data.InvalidTrack
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.PlayerManager
@@ -120,7 +119,6 @@ import org.sunsetware.phocid.data.sorted
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.components.AnimatedForwardBackwardTransition
 import org.sunsetware.phocid.ui.components.Artwork
-import org.sunsetware.phocid.ui.components.ArtworkCache
 import org.sunsetware.phocid.ui.components.ArtworkImage
 import org.sunsetware.phocid.ui.components.BinaryDragState
 import org.sunsetware.phocid.ui.components.DragLock
@@ -364,9 +362,7 @@ fun LibraryScreen(
             BottomBar(
                 playerManager,
                 libraryIndex,
-                viewModel.carouselArtworkCache,
                 DEFAULT_SWIPE_THRESHOLD * preferences.swipeThresholdMultiplier,
-                preferences.highResArtworkPreference,
                 preferences.artworkColorPreference,
                 preferences.shapePreference.artworkShape,
                 uiManager.playerScreenDragState,
@@ -735,9 +731,7 @@ private fun CollectionSearchBar(
 private fun BottomBar(
     playerManager: PlayerManager,
     libraryIndex: LibraryIndex,
-    carouselArtworkCache: ArtworkCache,
     swipeThreshold: Dp,
-    highResArtworkPreference: HighResArtworkPreference,
     artworkColorPreference: ArtworkColorPreference,
     artworkShape: Shape,
     playerScreenDragState: BinaryDragState,
@@ -875,9 +869,8 @@ private fun BottomBar(
                                         artwork = Artwork.Track(track),
                                         artworkColorPreference = artworkColorPreference,
                                         shape = artworkShape,
-                                        highRes = highResArtworkPreference.player,
-                                        highResCache = carouselArtworkCache,
                                         modifier = Modifier.fillMaxSize(),
+                                        sticky = true,
                                     )
                                 },
                                 actions = {},

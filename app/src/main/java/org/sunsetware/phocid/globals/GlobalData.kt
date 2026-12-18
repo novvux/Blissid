@@ -1,6 +1,7 @@
 package org.sunsetware.phocid.globals
 
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.sunsetware.phocid.data.AnalysisIndex
@@ -19,7 +20,7 @@ import org.sunsetware.phocid.data.UnfilteredTrackIndex
  * Initialized and saved by [org.sunsetware.phocid.MainApplication].
  */
 object GlobalData {
-    val initialized = AtomicBoolean(false)
+    val initialized = CompletableDeferred<Unit>()
 
     /** Whether an interrupted library scan is waiting to be resumed. */
     val pendingLibraryScan = AtomicBoolean(false)

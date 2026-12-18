@@ -1,10 +1,18 @@
 package org.sunsetware.phocid
 
+import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationExitInfo
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import androidx.glance.appwidget.updateAll
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.request.crossfade
 import java.io.File
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
@@ -15,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import okio.Path.Companion.toOkioPath
 import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.AnalysisManager
 import org.sunsetware.phocid.data.LibraryIndex
@@ -23,6 +32,8 @@ import org.sunsetware.phocid.data.PlayerState
 import org.sunsetware.phocid.data.PlaylistManager
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.SaveManager
+import org.sunsetware.phocid.data.TrackFetcher
+import org.sunsetware.phocid.data.TrackKeyer
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.loadCbor
 import org.sunsetware.phocid.data.loadScanCheckpoint
@@ -33,14 +44,62 @@ import org.sunsetware.phocid.utils.combine
 import org.sunsetware.phocid.utils.icuFormat
 import org.sunsetware.phocid.utils.map
 
-class MainApplication : Application() {
+class MainApplication : Application(), SingletonImageLoader.Factory {
     private val mainScope = MainScope()
     private val defaultScope = CoroutineScope(mainScope.coroutineContext + Dispatchers.Default)
     private val ioScope = CoroutineScope(mainScope.coroutineContext + Dispatchers.IO)
     private val saveManagers = mutableListOf<SaveManager<*>>()
 
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val activityManager = getSystemService(ActivityManager::class.java)
+        val isLowRam = activityManager?.isLowRamDevice == true
+        val percent = if (isLowRam) 0.10 else 0.20
+
+        return ImageLoader.Builder(context)
+            .components {
+                add(TrackFetcher.Factory())
+                add(TrackKeyer())
+            }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, percent).build() }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache").toOkioPath())
+                    .maxSizeBytes(100L * 1024L * 1024L)
+                    .build()
+            }
+            .crossfade(150)
+            .build()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_MODERATE) {
+            SingletonImageLoader.get(this).memoryCache?.clear()
+        } else if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            SingletonImageLoader.get(this).memoryCache?.let { cache ->
+                cache.trimToSize(cache.size / 2)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+
+        val exitInfos =
+            getSystemService(ActivityManager::class.java)
+                ?.getHistoricalProcessExitReasons(packageName, 0, 1)
+        exitInfos?.firstOrNull()?.let { info ->
+            if (
+                info.reason == ApplicationExitInfo.REASON_OTHER &&
+                    info.description?.contains("MemoryLimiter:AnonSwap") == true
+            ) {
+                Log.w(
+                    "Phocid",
+                    "Previous exit triggered by Android 17 MemoryLimiter:AnonSwap: ${info.description}",
+                )
+            }
+        }
 
         Strings =
             object : StringSource {
@@ -151,10 +210,13 @@ class MainApplication : Application() {
                     )
 
                 defaultScope.launch {
-                    playerState.onEach { MainAppWidget().updateAll(context) }.collect()
+                    playerState
+                        .combine(defaultScope, libraryIndex) { state, _ -> state }
+                        .onEach { MainAppWidget().updateAll(context) }
+                        .collect()
                 }
 
-                initialized.set(true)
+                initialized.complete(Unit)
             }
         }
     }

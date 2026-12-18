@@ -1,8 +1,5 @@
 package org.sunsetware.phocid.ui.components
 
-import android.graphics.Bitmap
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,33 +8,25 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import org.sunsetware.phocid.data.ArtworkColorPreference
-import org.sunsetware.phocid.data.Track
+import org.sunsetware.phocid.data.ArtworkModel
+import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.getArtworkColor
-import org.sunsetware.phocid.data.loadArtwork
 import org.sunsetware.phocid.ui.theme.LocalDarkTheme
-import org.sunsetware.phocid.ui.theme.emphasizedStandard
-import org.sunsetware.phocid.utils.AsyncCache
-import org.sunsetware.phocid.utils.Boxed
 
 @Immutable
 sealed class Artwork {
@@ -58,92 +47,73 @@ sealed class Artwork {
     }
 }
 
-typealias ArtworkCache = AsyncCache<Track, Boxed<Bitmap?>>
-
 @Composable
 fun ArtworkImage(
     artwork: Artwork,
     artworkColorPreference: ArtworkColorPreference,
     shape: Shape,
-    highRes: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    highResCache: ArtworkCache? = null,
+    sticky: Boolean = false,
 ) {
-    val context = LocalContext.current
     val darkTheme = LocalDarkTheme.current
-    var image by
-        remember(artwork) {
-            mutableStateOf(
-                if (highRes && highResCache != null && artwork is Artwork.Track) {
-                    highResCache.get(artwork.track)?.value?.asImageBitmap()
-                } else {
-                    null as ImageBitmap?
-                },
-            )
-        }
     val icon =
         when (artwork) {
             is Artwork.Track -> Icons.Outlined.MusicNote
             is Artwork.Icon -> artwork.icon
         }
-    val imageVisibility = remember(artwork) { Animatable(if (image == null) 0f else 1f) }
-
-    LaunchedEffect(artwork) {
-        if (artwork is Artwork.Track && image == null) {
-            withContext(Dispatchers.IO) {
-                image =
-                    if (highRes && highResCache != null) {
-                        highResCache
-                            .getOrPut(artwork.track) {
-                                Boxed(
-                                    loadArtwork(
-                                        context,
-                                        artwork.track.id,
-                                        artwork.track.path,
-                                        true,
-                                    ),
-                                )
-                            }
-                            .value
-                            ?.asImageBitmap()
-                    } else {
-                        loadArtwork(context, artwork.track.id, artwork.track.path, highRes)
-                            ?.asImageBitmap()
-                    }
-                if (image != null) {
-                    imageVisibility.animateTo(1f, emphasizedStandard())
-                }
-            }
-        }
-    }
 
     Box(modifier = modifier.clip(shape)) {
-        if (imageVisibility.value < 1) {
-            val color =
-                remember(artwork, artworkColorPreference) {
-                    artwork.getColor(artworkColorPreference)
+        val color =
+            remember(artwork, artworkColorPreference) { artwork.getColor(artworkColorPreference) }
+
+        val backgroundColor =
+            if (darkTheme) lerp(color, Color.Black, 0.4f) else lerp(color, Color.White, 0.9f)
+
+        if (artwork is Artwork.Track && artwork.track.artworkType != ArtworkType.NONE) {
+            val artworkModel =
+                remember(
+                    artwork.track.artworkHash,
+                    artwork.track.artworkSourcePath,
+                    artwork.track.artworkType,
+                    artwork.track.id,
+                ) {
+                    ArtworkModel(
+                        type = artwork.track.artworkType,
+                        source = artwork.track.artworkSourcePath,
+                        hash = artwork.track.artworkHash,
+                        id = artwork.track.id,
+                        path = artwork.track.path,
+                    )
                 }
+
+            val context = LocalContext.current
+            val request =
+                remember(artworkModel) {
+                    ImageRequest.Builder(context)
+                        .data(artworkModel)
+                        .crossfade(enable = true)
+                        .build()
+                }
+
+            Box(modifier = Modifier.fillMaxSize().background(backgroundColor))
+
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+                placeholder = ColorPainter(backgroundColor),
+                error = ColorPainter(backgroundColor),
+            )
+        } else {
+            // No artwork: show current track's theme instantly
             Box(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .background(
-                            if (darkTheme) lerp(color, Color.Black, 0.4f)
-                            else lerp(color, Color.White, 0.9f),
-                        ),
+                modifier = Modifier.fillMaxSize().background(backgroundColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, tint = color, modifier = Modifier.fillMaxSize(0.5f))
             }
-        }
-        if (image != null) {
-            Image(
-                painter = BitmapPainter(image!!),
-                contentDescription = null,
-                alpha = imageVisibility.value,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = contentScale,
-            )
         }
     }
 }

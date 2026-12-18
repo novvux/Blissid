@@ -74,9 +74,7 @@ import org.sunsetware.phocid.utils.roundToIntOrZero
 class WidgetConfigureActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        while (!GlobalData.initialized.get()) {
-            Thread.sleep(1)
-        }
+        runBlocking { GlobalData.initialized.await() }
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),

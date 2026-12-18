@@ -14,10 +14,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.sunsetware.phocid.data.Lyrics
 import org.sunsetware.phocid.data.PlayerManager
@@ -28,7 +34,6 @@ import org.sunsetware.phocid.data.loadScanCheckpoint
 import org.sunsetware.phocid.data.saveCbor
 import org.sunsetware.phocid.data.scanTracks
 import org.sunsetware.phocid.globals.GlobalData
-import org.sunsetware.phocid.ui.components.ArtworkCache
 import org.sunsetware.phocid.ui.views.library.LibraryScreenTabInfo
 
 class MainViewModel(private val application: Application) : AndroidViewModel(application) {
@@ -59,7 +64,6 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
         get() = GlobalData.analysisIndex
 
     val lyricsCache = AtomicReference(null as Pair<Long, Lyrics>?)
-    val carouselArtworkCache = ArtworkCache(viewModelScope, 4)
     val playlistIoDirectory = MutableStateFlow(null as Uri?)
     private val _libraryScanState = MutableStateFlow(null as Boolean?)
     /**
@@ -74,9 +78,7 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
     fun initialize() {
         if (!initializationStarted.getAndSet(true)) {
             viewModelScope.launch {
-                while (!GlobalData.initialized.get()) {
-                    delay(1)
-                }
+                GlobalData.initialized.await()
                 playerManager =
                     PlayerManager(GlobalData.playerState, GlobalData.playerTransientState)
                 uiManager =
@@ -155,7 +157,6 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                         GlobalData.pendingLibraryScan.set(true)
 
                         if (scanForce || preferences.value.alwaysRescanMediaStore) {
-                            val mediaScannerSignal = AtomicBoolean(false)
                             // Try to obtain all external storage paths through hack.
                             // Result from getExternalStorageDirectory() is still kept in case the
                             // hack no longer works.
@@ -168,15 +169,18 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                                     .plus(Environment.getExternalStorageDirectory().path)
                                     .distinct()
                                     .toTypedArray()
-                            MediaScannerConnection.scanFile(
-                                context,
-                                storages,
-                                arrayOf("audio/*"),
-                            ) { _, _ ->
-                                mediaScannerSignal.set(true)
-                            }
-                            while (!mediaScannerSignal.get()) {
-                                delay(1)
+                            withTimeoutOrNull(5.seconds) {
+                                suspendCancellableCoroutine<Unit> { continuation ->
+                                    MediaScannerConnection.scanFile(
+                                        context,
+                                        storages,
+                                        arrayOf("audio/*"),
+                                    ) { _, _ ->
+                                        if (continuation.isActive) {
+                                            continuation.resume(Unit)
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -206,11 +210,8 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                                 }
                             }
                             GlobalData.unfilteredTrackIndex.update { newTrackIndex }
-                            while (
-                                GlobalData.libraryIndex.value.flowVersion <
-                                    newTrackIndex.flowVersion
-                            ) {
-                                delay(1)
+                            GlobalData.libraryIndex.first {
+                                it.flowVersion >= newTrackIndex.flowVersion
                             }
                             GlobalData.analysisManager.requestAnalyze()
                             Log.d("Phocid", "Library scan completed")
@@ -226,9 +227,7 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                         _libraryScanState.update { null }
                     }
                 } else {
-                    while (scanMutex.isLocked) {
-                        delay(1)
-                    }
+                    scanMutex.withLock {}
                 }
             }
         }

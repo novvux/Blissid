@@ -21,12 +21,18 @@ If your problem is not covered by this page, you can create an https://github.co
 
 * Local recommendation system.
 +
-Indexing all local tracks is very cpu hungry, so it takes 10 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
+Indexing all local tracks is very cpu hungry, so it takes 20 min for 8000 tracks on Snapdragon 8 Elite. It needs to be done only once.
 * Different recommendation generation algorithms (Euclidean, Cosine, Jacobi and Artist blend)
 * Daily generated mix from your favorite music
 * Statistics for extra accuracy
 * Recents playlist for quick rewind
 * Interface optimizations for less battery usage
+
+== Reimplemented from other forks (mainly from LontraMusic)
+
+* Usage of coil-kt/coil library for image performance
+* Memory-aware library scanning that adjusts to available RAM and track size
+* Smoother startup and playback with fewer blocking waits during initialization, scanning, and timer changes
 
 == Features
 
@@ -161,6 +167,7 @@ I don't accept donations.
 === Third-party code
 
 * Audio analysis for the "similar songs" feature: https://github.com/Polochon-street/bliss-rs[bliss-audio] (GPL-3.0)
+* Performance and artwork-loading improvements adapted from https://github.com/MateusRodCosta/LontraMusic[LontraMusic] (GPL-3.0)
 
 == License
 
