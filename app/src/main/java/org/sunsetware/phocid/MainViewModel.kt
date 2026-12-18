@@ -9,9 +9,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -22,12 +23,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.ExperimentalSerializationApi
 import org.sunsetware.phocid.data.Lyrics
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.Preferences
+import org.sunsetware.phocid.data.ScanCheckpoint
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.deleteScanCheckpoint
 import org.sunsetware.phocid.data.loadScanCheckpoint
@@ -35,6 +35,31 @@ import org.sunsetware.phocid.data.saveCbor
 import org.sunsetware.phocid.data.scanTracks
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.ui.views.library.LibraryScreenTabInfo
+
+internal data class ScanInputs(
+    val forced: Boolean,
+    val oldIndex: UnfilteredTrackIndex?,
+)
+
+internal fun resolveScanInputs(
+    force: Boolean,
+    checkpoint: ScanCheckpoint?,
+    currentIndex: UnfilteredTrackIndex,
+): ScanInputs {
+    return when {
+        force -> ScanInputs(forced = true, oldIndex = null)
+        checkpoint == null -> ScanInputs(forced = false, oldIndex = currentIndex)
+        checkpoint.forced ->
+            // A forced scan must re-extract everything, so it cannot reuse the old index for
+            // tracks that had not been scanned yet.
+            ScanInputs(forced = true, oldIndex = UnfilteredTrackIndex(null, checkpoint.tracks))
+        else ->
+            ScanInputs(
+                forced = false,
+                oldIndex = currentIndex.copy(tracks = currentIndex.tracks + checkpoint.tracks),
+            )
+    }
+}
 
 class MainViewModel(private val application: Application) : AndroidViewModel(application) {
     private val _initialized = MutableStateFlow(false)
@@ -128,32 +153,14 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                         val context = application.applicationContext
                         val checkpoint = if (force) null else loadScanCheckpoint(context)
                         val resumeTracks = if (checkpoint != null) checkpoint.tracks else emptyMap()
-                        val scanForce: Boolean
-                        val oldIndex: UnfilteredTrackIndex?
-                        when {
-                            force -> {
-                                scanForce = true
-                                oldIndex = null
-                            }
-                            checkpoint == null -> {
-                                scanForce = false
-                                oldIndex = unfilteredTrackIndex.value
-                            }
-                            checkpoint.forced -> {
-                                // A forced scan must re-extract everything, so it cannot reuse the
-                                // old index for tracks that had not been scanned yet.
-                                scanForce = true
-                                oldIndex = UnfilteredTrackIndex(null, checkpoint.tracks)
-                            }
-                            else -> {
-                                scanForce = false
-                                oldIndex =
-                                    unfilteredTrackIndex.value.copy(
-                                        tracks =
-                                            unfilteredTrackIndex.value.tracks + checkpoint.tracks
-                                    )
-                            }
-                        }
+                        val scanInputs =
+                            resolveScanInputs(
+                                force = force,
+                                checkpoint = checkpoint,
+                                currentIndex = unfilteredTrackIndex.value,
+                            )
+                        val scanForce = scanInputs.forced
+                        val oldIndex = scanInputs.oldIndex
                         GlobalData.pendingLibraryScan.set(true)
 
                         if (scanForce || preferences.value.alwaysRescanMediaStore) {

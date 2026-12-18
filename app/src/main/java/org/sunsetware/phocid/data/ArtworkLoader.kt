@@ -10,9 +10,17 @@ import android.provider.MediaStore
 import android.util.Log
 import android.util.Size
 import android.view.WindowManager
+import androidx.compose.ui.graphics.Color
+import androidx.palette.graphics.Palette
+import androidx.palette.graphics.Target
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
@@ -61,7 +69,39 @@ enum class ArtworkSourceType {
 data class ResolvedArtwork(
     val type: ArtworkSourceType,
     val source: String,
+    val hash: Long? = null,
 )
+
+fun ArtworkSourceType.toArtworkType(): ArtworkType =
+    when (this) {
+        ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
+        ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
+        ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
+    }
+
+fun ResolvedArtwork.toArtworkModel(id: Long, path: String): ArtworkModel =
+    ArtworkModel(
+        type = type.toArtworkType(),
+        source = source,
+        hash = hash,
+        id = id,
+        path = path,
+    )
+
+/** ConcurrentHashMap does not allow null values, hence this wrapper for a nullable cached hash. */
+class CachedNullableHash(val hash: Long?)
+
+data class ArtworkInfo(
+    val hasArtwork: Boolean,
+    val vibrantColor: Color?,
+    val mutedColor: Color?,
+)
+
+class ScanCache {
+    val artwork = ConcurrentHashMap<String, ArtworkInfo>()
+    val folderFiles = ConcurrentHashMap<String, Array<File>>()
+    val artworkHash = ConcurrentHashMap<String, CachedNullableHash>()
+}
 
 fun resolveArtworkSource(
     path: String?,
@@ -70,25 +110,17 @@ fun resolveArtworkSource(
 ): ResolvedArtwork {
     if (path != null) {
         // 1. Check embedded
-        val extension = FilenameUtils.getExtension(path).lowercase()
-        val hasEmbedded =
-            try {
-                if (extension == "opus" || extension == "ogg") {
-                    FileInputStream(File(path)).buffered().use { stream ->
-                        val metadata = readOpusMetadata(stream, false)
-                        metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE]?.any { block ->
-                            decodeMetadataBlockPicture(block)?.let {
-                                imageMimeTypes.contains(it.mimeType.trimAndNormalize())
-                            } ?: false
-                        } ?: false
-                    }
-                } else {
-                    AudioFileIO.read(File(path)).tag.firstArtwork != null
-                }
-            } catch (_: Exception) {
-                false
+        val embeddedHash =
+            if (scanCache != null) {
+                scanCache.artworkHash
+                    .getOrPut(path) { CachedNullableHash(getEmbeddedArtworkHash(path)) }
+                    .hash
+            } else {
+                getEmbeddedArtworkHash(path)
             }
-        if (hasEmbedded) return ResolvedArtwork(ArtworkSourceType.EMBEDDED, path)
+        if (embeddedHash != null) {
+            return ResolvedArtwork(ArtworkSourceType.EMBEDDED, path, embeddedHash)
+        }
 
         // 2. Check external artwork file (e.g. trackName.jpg, cover.jpg, folder.jpg)
         val externalFile = findExternalArtworkFile(path, scanCache)
@@ -102,46 +134,52 @@ fun resolveArtworkSource(
 }
 
 private fun findExternalArtworkFile(path: String?, scanCache: ScanCache? = null): File? {
-    if (path == null) return null
+    return rankExternalArtworkFiles(path, scanCache).firstOrNull()
+}
+
+private fun rankExternalArtworkFiles(path: String?, scanCache: ScanCache? = null): List<File> {
+    if (path == null) return emptyList()
 
     val trackName = FilenameUtils.getBaseName(path)
     val directoryName = FilenameUtils.getName(FilenameUtils.getPathNoEndSeparator(path))
     val folderPath = FilenameUtils.getPath(path)
-
-    val files =
-        if (scanCache != null) {
-            scanCache.folderFiles.getOrPut(folderPath) {
-                try {
-                    File(folderPath).listFiles() ?: emptyArray()
-                } catch (_: Exception) {
-                    emptyArray()
-                }
-            }
-        } else {
-            try {
-                File(folderPath).listFiles() ?: emptyArray()
-            } catch (_: Exception) {
-                emptyArray()
-            }
-        }
+    val files = folderFiles(folderPath, scanCache)
 
     return files
-        .mapNotNull { file ->
-            val name = file.nameWithoutExtension
-            val extension = file.extension
-            val extensionScore =
-                imageFileExtensionScores[extension.lowercase()] ?: return@mapNotNull null
-            val nameScore =
-                when {
-                    name.equals(trackName, true) -> 999
-                    name.equals(directoryName, true) -> 998
-                    else -> imageFileNameScores[name.lowercase()] ?: return@mapNotNull null
-                }
-            file to (nameScore * 1000 + extensionScore)
-        }
+        .mapNotNull { file -> scoreExternalArtworkFile(file, trackName, directoryName) }
         .sortedByDescending { it.second }
-        .firstOrNull()
-        ?.first
+        .map { it.first }
+}
+
+private fun folderFiles(folderPath: String, scanCache: ScanCache?): Array<File> {
+    if (scanCache != null) {
+        return scanCache.folderFiles.getOrPut(folderPath) { listFolderFiles(folderPath) }
+    }
+    return listFolderFiles(folderPath)
+}
+
+private fun listFolderFiles(folderPath: String): Array<File> {
+    return try {
+        File(folderPath).listFiles() ?: emptyArray()
+    } catch (_: Exception) {
+        emptyArray()
+    }
+}
+
+private fun scoreExternalArtworkFile(
+    file: File,
+    trackName: String,
+    directoryName: String,
+): Pair<File, Int>? {
+    val name = file.nameWithoutExtension
+    val extensionScore = imageFileExtensionScores[file.extension.lowercase()] ?: return null
+    val nameScore =
+        when {
+            name.equals(trackName, true) -> 999
+            name.equals(directoryName, true) -> 998
+            else -> imageFileNameScores[name.lowercase()] ?: return null
+        }
+    return file to (nameScore * 1000 + extensionScore)
 }
 
 fun loadArtwork(
@@ -197,30 +235,34 @@ fun loadArtwork(
 }
 
 fun getEmbeddedArtworkHash(path: String?): Long? {
+    return readEmbeddedArtworkData(path)?.contentHashCode()?.toLong()
+}
+
+private fun readEmbeddedArtworkData(path: String?): ByteArray? {
+    if (path == null) return null
     return try {
-        requireNotNull(path)
         val extension = FilenameUtils.getExtension(path).lowercase()
-        val data =
-            if (extension == "opus" || extension == "ogg") {
-                try {
-                    val metadata =
-                        FileInputStream(File(path)).buffered().use { stream ->
-                            readOpusMetadata(stream, false)
-                        }
-                    requireNotNull(metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE])
-                        .firstNotNullOf { block ->
+        if (extension == "opus" || extension == "ogg") {
+            try {
+                val metadata =
+                    FileInputStream(File(path)).buffered().use { stream ->
+                        readOpusMetadata(stream, false)
+                    }
+                val opusArtwork =
+                    metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE]
+                        ?.firstNotNullOfOrNull { block ->
                             decodeMetadataBlockPicture(block)?.takeIf {
                                 imageMimeTypes.contains(it.mimeType.trimAndNormalize())
                             }
                         }
-                        .data
-                } catch (_: Exception) {
-                    AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
-                }
-            } else {
-                AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
+                        ?.data
+                opusArtwork ?: AudioFileIO.read(File(path)).tag.firstArtwork?.binaryData
+            } catch (_: Exception) {
+                AudioFileIO.read(File(path)).tag.firstArtwork?.binaryData
             }
-        data.contentHashCode().toLong()
+        } else {
+            AudioFileIO.read(File(path)).tag.firstArtwork?.binaryData
+        }
     } catch (_: Exception) {
         null
     }
@@ -232,40 +274,13 @@ private fun loadWithLibrary(
     crop: Boolean,
     allowHardware: Boolean = true,
 ): Bitmap? {
-    return try {
-        requireNotNull(path)
-        val extension = FilenameUtils.getExtension(path).lowercase()
-        val data =
-            if (extension == "opus" || extension == "ogg") {
-                try {
-                    val metadata =
-                        FileInputStream(File(path)).buffered().use { stream ->
-                            readOpusMetadata(stream, false)
-                        }
-                    // TODO: find the "front cover" instead of using the first artwork
-                    // currently not doing that to avoid OOM
-                    requireNotNull(metadata.userComments[VORBIS_COMMENT_METADATA_BLOCK_PICTURE])
-                        .firstNotNullOf { block ->
-                            decodeMetadataBlockPicture(block)?.takeIf {
-                                imageMimeTypes.contains(it.mimeType.trimAndNormalize())
-                            }
-                        }
-                        .data
-                } catch (_: Exception) {
-                    AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
-                }
-            } else {
-                AudioFileIO.read(File(path)).tag.firstArtwork.binaryData
-            }
-        decodeBitmap(
-            data.let(ByteBuffer::wrap).let(ImageDecoder::createSource),
-            sizeLimit,
-            crop,
-            allowHardware,
-        )
-    } catch (_: Exception) {
-        null
-    }
+    val data = readEmbeddedArtworkData(path) ?: return null
+    return decodeBitmap(
+        data.let(ByteBuffer::wrap).let(ImageDecoder::createSource),
+        sizeLimit,
+        crop,
+        allowHardware,
+    )
 }
 
 private fun loadWithContentResolver(
@@ -297,36 +312,94 @@ private fun loadExternal(
     crop: Boolean,
     allowHardware: Boolean = true,
 ): Bitmap? {
-    if (path == null) return null
+    return rankExternalArtworkFiles(path).firstNotNullOfOrNull { file ->
+        decodeBitmap(ImageDecoder.createSource(file), sizeLimit, crop, allowHardware)
+    }
+}
 
-    val trackName = FilenameUtils.getBaseName(path)
-    val directoryName = FilenameUtils.getName(FilenameUtils.getPathNoEndSeparator(path))
-    val files =
-        try {
-            File(FilenameUtils.getPath(path)).listFiles() ?: emptyArray()
-        } catch (_: Exception) {
-            emptyArray()
+suspend fun resolveTrackArtwork(
+    context: Context,
+    id: Long,
+    path: String,
+    uri: Uri,
+    disableColorExtraction: Boolean,
+    scanCache: ScanCache,
+): ResolvedTrackArtwork {
+    val resolvedArtwork = resolveArtworkSource(path, uri, scanCache)
+    val cacheKey =
+        when (resolvedArtwork.type) {
+            ArtworkSourceType.EMBEDDED -> resolvedArtwork.hash?.let { "hash_$it" }
+            ArtworkSourceType.EXTERNAL -> resolvedArtwork.source
+            ArtworkSourceType.MEDIA_STORE -> null
         }
-    return files
-        .mapNotNull {
-            val name = it.nameWithoutExtension
-            val extension = it.extension
-            // higher score is better
-            val extensionScore =
-                imageFileExtensionScores[extension.lowercase()] ?: return@mapNotNull null
-            val nameScore =
-                when {
-                    name.equals(trackName, true) -> 999
-                    name.equals(directoryName, true) -> 998
-                    else -> imageFileNameScores[name.lowercase()] ?: return@mapNotNull null
+    val artworkInfo =
+        cacheKey?.let { scanCache.artwork[it] }
+            ?: loadArtworkInfo(context, id, path, resolvedArtwork, disableColorExtraction).also {
+                if (cacheKey != null) scanCache.artwork[cacheKey] = it
+            }
+    if (!artworkInfo.hasArtwork) return ResolvedTrackArtwork(hasArtwork = false)
+    return ResolvedTrackArtwork(
+        hasArtwork = true,
+        artworkType = resolvedArtwork.type.toArtworkType(),
+        sourcePath = resolvedArtwork.source,
+        hash = resolvedArtwork.hash,
+        vibrantColor = artworkInfo.vibrantColor,
+        mutedColor = artworkInfo.mutedColor,
+    )
+}
+
+data class ResolvedTrackArtwork(
+    val hasArtwork: Boolean,
+    val artworkType: ArtworkType = ArtworkType.NONE,
+    val sourcePath: String? = null,
+    val hash: Long? = null,
+    val vibrantColor: Color? = null,
+    val mutedColor: Color? = null,
+)
+
+private suspend fun loadArtworkInfo(
+    context: Context,
+    id: Long,
+    path: String,
+    resolvedArtwork: ResolvedArtwork,
+    disableColorExtraction: Boolean,
+): ArtworkInfo {
+    return try {
+        val request =
+            ImageRequest.Builder(context)
+                .data(resolvedArtwork.toArtworkModel(id, path))
+                .size(64, 64)
+                .allowHardware(false)
+                .build()
+        val bitmap =
+            SingletonImageLoader.get(context).execute(request).image?.toBitmap()
+                ?: return ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
+        if (disableColorExtraction) {
+            return ArtworkInfo(hasArtwork = true, vibrantColor = null, mutedColor = null)
+        }
+        val softwareBitmap =
+            if (bitmap.config == Bitmap.Config.HARDWARE) {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                bitmap
+            }
+        val palette =
+            Palette.from(softwareBitmap)
+                .clearTargets()
+                .apply {
+                    addTarget(Target.VIBRANT)
+                    addTarget(Target.MUTED)
                 }
-
-            it to (nameScore * 1000 + extensionScore)
-        }
-        .sortedByDescending { it.second }
-        .firstNotNullOfOrNull { (file, _) ->
-            decodeBitmap(ImageDecoder.createSource(file), sizeLimit, crop, allowHardware)
-        }
+                .generate()
+        ArtworkInfo(
+            hasArtwork = true,
+            vibrantColor = palette.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) },
+            mutedColor = palette.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) },
+        )
+    } catch (ex: Exception) {
+        Log.e("Phocid", "Error loading artwork for $path", ex)
+        ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
+    }
 }
 
 private fun decodeBitmap(

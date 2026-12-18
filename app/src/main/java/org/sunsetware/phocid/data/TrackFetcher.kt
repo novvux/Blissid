@@ -16,6 +16,10 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Equality and hashCode intentionally compare only fields that identify the underlying artwork, so
+ * requests for different tracks sharing the same folder/embedded image reuse cache entries.
+ */
 @Immutable
 data class ArtworkModel(
     val type: ArtworkType,
@@ -82,49 +86,45 @@ class TrackFetcher(
 
     override suspend fun fetch(): FetchResult? =
         withContext(Dispatchers.IO) {
-            val context = options.context
-
             // 1. Direct Routing: If it's an external file, let Coil handle it natively.
-            // Coil maps File to a Uri through FileMapper before fetcher dispatch, so do the same
-            // here since we bypass the request pipeline.
-            if (data.type == ArtworkType.EXTERNAL && data.source != null) {
-                val file = File(data.source)
-                if (file.exists()) {
-                    val fileUri = FileMapper().map(file, options)
-                    val result =
-                        imageLoader.components
-                            .newFetcher(fileUri, options, imageLoader)
-                            ?.first
-                            ?.fetch()
-                    if (result != null) return@withContext result
-                }
-            }
-
-            // 2. Fallback/Embedded/MediaStore: Use our custom loader for Opus/Ogg or MediaStore
-            // thumbnails
-            val sizeLimit =
-                options.size.width
-                    .pxOrElse { 0 }
-                    .coerceAtLeast(options.size.height.pxOrElse { 0 })
-                    .takeIf { it > 0 }
-
-            val bitmap =
-                loadArtwork(
-                    context = context,
-                    id = data.id,
-                    path = data.path,
-                    highRes = true,
-                    sizeLimit = sizeLimit,
-                    crop = true,
-                    allowHardware = options.allowHardware,
-                ) ?: return@withContext null
-
-            ImageFetchResult(
-                image = bitmap.asImage(),
-                isSampled = sizeLimit != null,
-                dataSource = DataSource.DISK,
-            )
+            fetchExternalArtwork() ?: fetchWithCustomLoader()
         }
+
+    private suspend fun fetchExternalArtwork(): FetchResult? {
+        if (data.type != ArtworkType.EXTERNAL || data.source == null) return null
+        val file = File(data.source)
+        if (!file.exists()) return null
+        // Coil maps File to a Uri through FileMapper before fetcher dispatch, so do the same here
+        // since we bypass the request pipeline.
+        val fileUri = FileMapper().map(file, options)
+        return imageLoader.components.newFetcher(fileUri, options, imageLoader)?.first?.fetch()
+    }
+
+    // 2. Fallback/Embedded/MediaStore: Use our custom loader for Opus/Ogg or MediaStore thumbnails
+    private suspend fun fetchWithCustomLoader(): FetchResult? {
+        val sizeLimit =
+            options.size.width
+                .pxOrElse { 0 }
+                .coerceAtLeast(options.size.height.pxOrElse { 0 })
+                .takeIf { it > 0 }
+
+        val bitmap =
+            loadArtwork(
+                context = options.context,
+                id = data.id,
+                path = data.path,
+                highRes = true,
+                sizeLimit = sizeLimit,
+                crop = true,
+                allowHardware = options.allowHardware,
+            ) ?: return null
+
+        return ImageFetchResult(
+            image = bitmap.asImage(),
+            isSampled = sizeLimit != null,
+            dataSource = DataSource.DISK,
+        )
+    }
 
     class Factory : Fetcher.Factory<ArtworkModel> {
         override fun create(

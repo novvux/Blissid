@@ -9,8 +9,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.sunsetware.phocid.data.ScanCheckpoint
 import org.sunsetware.phocid.data.ScanCheckpointWriter
 import org.sunsetware.phocid.data.Track
+import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.deleteScanCheckpoint
 import org.sunsetware.phocid.data.loadScanCheckpoint
 
@@ -49,6 +51,26 @@ class ScanCheckpointTest {
         val checkpoint = requireNotNull(loadScanCheckpoint(context))
         assertThat(checkpoint.forced).isFalse()
         assertThat(checkpoint.tracks.keys).containsExactlyInAnyOrder(1L, 2L)
+    }
+
+    @Test
+    fun scanInputsResolveCheckpointAndForcedStates() {
+        val current = UnfilteredTrackIndex("v1", mapOf(1L to track(1)))
+        val resumeCheckpoint = ScanCheckpoint(forced = false, tracks = mapOf(2L to track(2)))
+
+        assertThat(resolveScanInputs(true, resumeCheckpoint, current))
+            .isEqualTo(ScanInputs(forced = true, oldIndex = null))
+        assertThat(resolveScanInputs(false, null, current))
+            .isEqualTo(ScanInputs(forced = false, oldIndex = current))
+
+        val forcedCheckpoint = ScanCheckpoint(forced = true, tracks = mapOf(2L to track(2)))
+        val forcedResult = resolveScanInputs(false, forcedCheckpoint, current)
+        assertThat(forcedResult.forced).isTrue()
+        assertThat(forcedResult.oldIndex?.tracks?.keys).containsExactly(2L)
+
+        val resumedResult = resolveScanInputs(false, resumeCheckpoint, current)
+        assertThat(resumedResult.forced).isFalse()
+        assertThat(resumedResult.oldIndex?.tracks?.keys).containsExactlyInAnyOrder(1L, 2L)
     }
 
     private fun track(id: Long): Track {

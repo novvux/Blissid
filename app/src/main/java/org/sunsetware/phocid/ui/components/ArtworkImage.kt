@@ -53,7 +53,6 @@ fun ArtworkImage(
     shape: Shape,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
-    sticky: Boolean = false,
 ) {
     val darkTheme = LocalDarkTheme.current
     val icon =
@@ -62,17 +61,7 @@ fun ArtworkImage(
             is Artwork.Icon -> artwork.icon
         }
     val track = (artwork as? Artwork.Track)?.track
-    val artworkModel =
-        remember(
-            track?.id,
-            track?.hasArtwork,
-            track?.artworkType,
-            track?.artworkSourcePath,
-            track?.artworkHash,
-            track?.path,
-        ) {
-            track?.toArtworkModel()
-        }
+    val artworkModel = remember(track) { track?.toArtworkModel() }
 
     Box(modifier = modifier.clip(shape)) {
         val color =

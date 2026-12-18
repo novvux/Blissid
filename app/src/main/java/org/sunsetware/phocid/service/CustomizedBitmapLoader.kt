@@ -18,9 +18,6 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import org.sunsetware.phocid.FILE_PATH_KEY
 import org.sunsetware.phocid.URI_KEY
-import org.sunsetware.phocid.data.ArtworkModel
-import org.sunsetware.phocid.data.ArtworkSourceType
-import org.sunsetware.phocid.data.ArtworkType
 import org.sunsetware.phocid.data.resolveArtworkSource
 import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.globals.GlobalData
@@ -81,19 +78,7 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
                     track?.toArtworkModel()
                         ?: if (path != null) {
                             // Fallback discovery if index is not ready
-                            val resolved = resolveArtworkSource(path, uri)
-                            ArtworkModel(
-                                type =
-                                    when (resolved.type) {
-                                        ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                                        ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                                        ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
-                                    },
-                                source = resolved.source,
-                                hash = null,
-                                id = id,
-                                path = path,
-                            )
+                            resolveArtworkSource(path, uri).toArtworkModel(id, path)
                         } else {
                             uri
                         }

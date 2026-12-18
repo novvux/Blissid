@@ -6,7 +6,7 @@ import android.app.ActivityManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
+import android.database.Cursor
 import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media
 import android.util.Log
@@ -17,17 +17,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.database.getIntOrNull
 import androidx.core.database.getLongOrNull
 import androidx.core.database.getStringOrNull
-import androidx.palette.graphics.Palette
-import androidx.palette.graphics.Target
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.ibm.icu.text.Collator
 import com.ibm.icu.util.CaseInsensitiveString
 import java.io.File
 import java.io.FileInputStream
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -1382,6 +1375,50 @@ private val contentResolverColumns =
 
 private const val SCAN_CHECKPOINT_INTERVAL_MS = 3_000L
 
+private fun buildCrudeTrack(
+    cursor: Cursor,
+    ci: Map<String, Int>,
+    id: Long,
+    trackVersion: Long,
+    path: String,
+    size: Long,
+): Track {
+    return Track(
+        id = id,
+        version = trackVersion,
+        path = path,
+        fileName = FilenameUtils.getName(path),
+        dateAdded = cursor.getLong(ci[Media.DATE_ADDED]!!),
+        title = cursor.getStringOrNull(ci[Media.TITLE]!!)?.trimAndNormalize(),
+        artists = listOfNotNull(cursor.getStringOrNull(ci[Media.ARTIST]!!)?.trimAndNormalize()),
+        album = cursor.getStringOrNull(ci[Media.ALBUM]!!)?.trimAndNormalize(),
+        albumArtists =
+            listOfNotNull(
+                cursor.getStringOrNull(ci[Media.ALBUM_ARTIST]!!)?.trimAndNormalize(),
+            ),
+        genres = listOfNotNull(cursor.getStringOrNull(ci[Media.GENRE]!!)?.trimAndNormalize()),
+        year = cursor.getIntOrNull(ci[Media.YEAR]!!),
+        originalYear = null,
+        // https://developer.android.com/reference/android/provider/MediaStore.Audio.AudioColumns.html#TRACK
+        trackNumber = cursor.getIntOrNull(ci[Media.TRACK]!!)?.let { it % 1000 },
+        discNumber = cursor.getIntOrNull(ci[Media.DISC_NUMBER]!!),
+        duration = cursor.getInt(ci[Media.DURATION]!!).milliseconds,
+        size = size,
+        format = UNKNOWN,
+        sampleRate = 0,
+        bitRate = cursor.getLongOrNull(ci[Media.BITRATE]!!) ?: 0,
+        bitDepth = 0,
+        unsyncedLyrics = null as String?,
+        comment = null as String?,
+        hasArtwork = false,
+        artworkType = ArtworkType.NONE,
+        artworkSourcePath = null,
+        artworkHash = null,
+        vibrantColor = null,
+        mutedColor = null,
+    )
+}
+
 suspend fun scanTracks(
     context: Context,
     advancedMetadataExtraction: Boolean,
@@ -1453,49 +1490,7 @@ suspend fun scanTracks(
                 } else {
                     val size = cursor.getLong(ci[Media.SIZE]!!)
                     maxSize = max(maxSize, size)
-                    crudeTracks +=
-                        Track(
-                            id = id,
-                            version = trackVersion,
-                            path = path,
-                            fileName = FilenameUtils.getName(path),
-                            dateAdded = cursor.getLong(ci[Media.DATE_ADDED]!!),
-                            title = cursor.getStringOrNull(ci[Media.TITLE]!!)?.trimAndNormalize(),
-                            artists =
-                                listOfNotNull(
-                                    cursor.getStringOrNull(ci[Media.ARTIST]!!)?.trimAndNormalize(),
-                                ),
-                            album = cursor.getStringOrNull(ci[Media.ALBUM]!!)?.trimAndNormalize(),
-                            albumArtists =
-                                listOfNotNull(
-                                    cursor
-                                        .getStringOrNull(ci[Media.ALBUM_ARTIST]!!)
-                                        ?.trimAndNormalize(),
-                                ),
-                            genres =
-                                listOfNotNull(
-                                    cursor.getStringOrNull(ci[Media.GENRE]!!)?.trimAndNormalize(),
-                                ),
-                            year = cursor.getIntOrNull(ci[Media.YEAR]!!),
-                            originalYear = null,
-                            // https://developer.android.com/reference/android/provider/MediaStore.Audio.AudioColumns.html#TRACK
-                            trackNumber = cursor.getIntOrNull(ci[Media.TRACK]!!)?.let { it % 1000 },
-                            discNumber = cursor.getIntOrNull(ci[Media.DISC_NUMBER]!!),
-                            duration = cursor.getInt(ci[Media.DURATION]!!).milliseconds,
-                            size = size,
-                            format = UNKNOWN,
-                            sampleRate = 0,
-                            bitRate = cursor.getLongOrNull(ci[Media.BITRATE]!!) ?: 0,
-                            bitDepth = 0,
-                            unsyncedLyrics = null as String?,
-                            comment = null as String?,
-                            hasArtwork = false,
-                            artworkType = ArtworkType.NONE,
-                            artworkSourcePath = null,
-                            artworkHash = null,
-                            vibrantColor = null,
-                            mutedColor = null,
-                        )
+                    crudeTracks += buildCrudeTrack(cursor, ci, id, trackVersion, path, size)
                 }
             }
         }
@@ -1592,20 +1587,6 @@ private val yearRegexes =
         // last resort
         Regex("^.*?(?<year>[0-9]+).*?$"),
     )
-
-class OptionalHash(val hash: Long?)
-
-data class ArtworkInfo(
-    val hasArtwork: Boolean,
-    val vibrantColor: Color?,
-    val mutedColor: Color?,
-)
-
-class ScanCache {
-    val artwork = ConcurrentHashMap<String, ArtworkInfo>()
-    val folderFiles = ConcurrentHashMap<String, Array<File>>()
-    val artworkHash = ConcurrentHashMap<String, OptionalHash>()
-}
 
 /**
  * Issue #84: some systems might report incorrect durations, but Jaudiotagger only has second-level
@@ -1792,82 +1773,15 @@ private suspend fun scanTrack(
     albumArtists = splitArtists(null, albumArtists, artistSeparators, artistSeparatorExceptions)
     genres = splitGenres(genres, genreSeparators, genreSeparatorExceptions)
 
-    val artworkHash =
-        scanCache.artworkHash.getOrPut(path) { OptionalHash(getEmbeddedArtworkHash(path)) }.hash
-    val resolvedArtwork = resolveArtworkSource(path, crudeTrack.uri, scanCache)
-
-    val cacheKey =
-        when (resolvedArtwork.type) {
-            ArtworkSourceType.EMBEDDED -> artworkHash?.let { "hash_$it" }
-            ArtworkSourceType.EXTERNAL -> resolvedArtwork.source
-            else -> null
-        }
-
-    val artworkInfo =
-        if (cacheKey != null && scanCache.artwork.containsKey(cacheKey)) {
-            scanCache.artwork[cacheKey]!!
-        } else {
-            val result =
-                try {
-                    val model =
-                        ArtworkModel(
-                            type =
-                                when (resolvedArtwork.type) {
-                                    ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                                    ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                                    ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
-                                },
-                            source = resolvedArtwork.source,
-                            hash = artworkHash,
-                            id = id,
-                            path = path,
-                        )
-                    val request =
-                        ImageRequest.Builder(context)
-                            .data(model)
-                            .size(64, 64)
-                            .allowHardware(false)
-                            .build()
-                    val bitmap =
-                        SingletonImageLoader.get(context).execute(request).image?.toBitmap()
-                    if (bitmap == null) {
-                        ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
-                    } else {
-                        val softwareBitmap =
-                            if (bitmap.config == Bitmap.Config.HARDWARE) {
-                                bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                            } else {
-                                bitmap
-                            }
-                        val palette =
-                            if (disableArtworkColorExtraction) {
-                                null
-                            } else {
-                                Palette.from(softwareBitmap)
-                                    .clearTargets()
-                                    .apply {
-                                        addTarget(Target.VIBRANT)
-                                        addTarget(Target.MUTED)
-                                    }
-                                    .generate()
-                            }
-                        ArtworkInfo(
-                            hasArtwork = true,
-                            vibrantColor =
-                                palette?.getSwatchForTarget(Target.VIBRANT)?.rgb?.let { Color(it) },
-                            mutedColor =
-                                palette?.getSwatchForTarget(Target.MUTED)?.rgb?.let { Color(it) },
-                        )
-                    }
-                } catch (ex: Exception) {
-                    Log.e("Phocid", "Error loading artwork for $path", ex)
-                    ArtworkInfo(hasArtwork = false, vibrantColor = null, mutedColor = null)
-                }
-            if (cacheKey != null) {
-                scanCache.artwork[cacheKey] = result
-            }
-            result
-        }
+    val artwork =
+        resolveTrackArtwork(
+            context = context,
+            id = id,
+            path = path,
+            uri = crudeTrack.uri,
+            disableColorExtraction = disableArtworkColorExtraction,
+            scanCache = scanCache,
+        )
 
     return crudeTrack.copy(
         title = title,
@@ -1886,21 +1800,12 @@ private suspend fun scanTrack(
         bitDepth = bitDepth,
         unsyncedLyrics = unsyncedLyrics,
         comment = comment,
-        hasArtwork = artworkInfo.hasArtwork,
-        artworkType =
-            if (artworkInfo.hasArtwork) {
-                when (resolvedArtwork.type) {
-                    ArtworkSourceType.EMBEDDED -> ArtworkType.EMBEDDED
-                    ArtworkSourceType.EXTERNAL -> ArtworkType.EXTERNAL
-                    ArtworkSourceType.MEDIA_STORE -> ArtworkType.MEDIA_STORE
-                }
-            } else {
-                ArtworkType.NONE
-            },
-        artworkSourcePath = if (artworkInfo.hasArtwork) resolvedArtwork.source else null,
-        vibrantColor = artworkInfo.vibrantColor,
-        mutedColor = artworkInfo.mutedColor,
-        artworkHash = if (artworkInfo.hasArtwork) artworkHash else null,
+        hasArtwork = artwork.hasArtwork,
+        artworkType = artwork.artworkType,
+        artworkSourcePath = artwork.sourcePath,
+        vibrantColor = artwork.vibrantColor,
+        mutedColor = artwork.mutedColor,
+        artworkHash = artwork.hash,
     )
 }
 
