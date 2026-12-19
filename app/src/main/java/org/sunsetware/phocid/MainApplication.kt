@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import androidx.glance.appwidget.updateAll
@@ -14,6 +16,8 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -254,12 +258,24 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
             }
         }
 
-        Toast.makeText(
-                this,
-                Strings[R.string.toast_crash_saved_to].icuFormat(file.path),
-                Toast.LENGTH_LONG,
-            )
-            .show()
+        val message = Strings[R.string.toast_crash_saved_to].icuFormat(file.path)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        } else {
+            // Toast.makeText() requires a Looper on the calling thread. Post to the main thread
+            // and wait briefly so the toast is enqueued before the process exits.
+            val latch = CountDownLatch(1)
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                latch.await(1, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {}
+        }
 
         exitProcess(1)
     }
