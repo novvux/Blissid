@@ -3,6 +3,7 @@ package org.sunsetware.phocid.data
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.sunsetware.phocid.R
@@ -110,15 +111,22 @@ fun recommend(
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
     val seedEntry = analysisIndex.entries.getValue(seed.id)
     val seedVector = space.vectorFor(seed.id, checkNotNull(seedEntry.features))
+    val rankingWeights = learnRankingWeights(history, libraryIndex, analysisIndex, space, metric)
     val scored = candidates.map { track ->
         val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
         val candidateVector = space.vectorFor(track.id, features)
+        val stats = history.entries[track.id]
+        val trackDistance = distance(metric, seed, track, seedVector, candidateVector)
         ScoredTrack(
             track = track,
-            distance = distance(metric, seed, track, seedVector, candidateVector),
+            distance = trackDistance,
             transitionScore = transitionAffinity(history, seed.id, track.id),
+            learnedScore =
+                rankingWeights?.let {
+                    rankScore(it, rankingFeatures(seed, track, trackDistance, stats))
+                } ?: 0.0,
             albumKey = track.albumKey,
-            listeningStats = history.entries[track.id],
+            listeningStats = stats,
         )
     }
     return listOf(seed) +
@@ -162,10 +170,13 @@ fun recommendFromSeeds(
         val features = checkNotNull(analysisIndex.entries.getValue(seed.id).features)
         space.vectorFor(seed.id, features)
     }
+    val rankingWeights = learnRankingWeights(history, libraryIndex, analysisIndex, space, metric)
     val scored = candidates.map { candidate ->
         val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
         val candidateVector = space.vectorFor(candidate.id, features)
+        val stats = history.entries[candidate.id]
         var best = Double.MAX_VALUE
+        var bestSeed: Track? = null
         var transition = 0.0
         for (i in validSeeds.indices) {
             val d =
@@ -176,7 +187,10 @@ fun recommendFromSeeds(
                     seedVectors[i],
                     candidateVector,
                 )
-            if (d < best) best = d
+            if (d < best) {
+                best = d
+                bestSeed = validSeeds[i]
+            }
             transition =
                 maxOf(transition, transitionAffinity(history, validSeeds[i].id, candidate.id))
         }
@@ -184,8 +198,14 @@ fun recommendFromSeeds(
             track = candidate,
             distance = best,
             transitionScore = transition,
+            learnedScore =
+                if (rankingWeights != null && bestSeed != null) {
+                    rankScore(rankingWeights, rankingFeatures(bestSeed, candidate, best, stats))
+                } else {
+                    0.0
+                },
             albumKey = candidate.albumKey,
-            listeningStats = history.entries[candidate.id],
+            listeningStats = stats,
         )
     }
     return rerankDiverse(
@@ -285,6 +305,7 @@ private data class ScoredTrack(
     val track: Track,
     val distance: Double,
     val transitionScore: Double,
+    val learnedScore: Double,
     val albumKey: AlbumKey?,
     val listeningStats: TrackListeningStats?,
 )
@@ -467,6 +488,18 @@ private const val COMPLETION_HIGH_BONUS = 0.8
 private const val DISLIKE_PENALTY = 5.0
 private const val TRANSITION_SCORE_WEIGHT = 0.5
 
+// Learned ranker: a tiny logistic model over similarity/metadata/popularity features. It is
+// trained from observed transitions (positive) and sampled non-transitions (negative), and only
+// contributes a small nudge so sparse history can't overwhelm the content-based ranking.
+private const val LEARNED_SCORE_WEIGHT = 0.1
+private const val RANKING_FEATURE_COUNT = 6
+private const val RANKING_ITERATIONS = 200
+private const val RANKING_LEARNING_RATE = 0.1
+private const val RANKING_L2 = 1e-3
+private const val MIN_RANKING_POSITIVES = 15
+private const val MAX_RANKING_POSITIVES = 300
+private const val RANKING_NEGATIVES_PER_POSITIVE = 2
+
 /** Explicit feedback wins over similarity: never recommend disliked tracks or banned artists. */
 private fun isRecommendable(track: Track, history: ListeningHistory): Boolean {
     if (history.entries[track.id]?.disliked == true) return false
@@ -479,6 +512,124 @@ private fun transitionAffinity(history: ListeningHistory, fromId: Long, toId: Lo
     val count = outgoing[toId] ?: return 0.0
     val max = outgoing.values.maxOrNull()?.coerceAtLeast(1) ?: 1
     return count.toDouble() / max
+}
+
+/** Feature vector for a (seed, candidate) pair, consumed by the learned ranker. */
+private fun rankingFeatures(
+    seed: Track,
+    candidate: Track,
+    distance: Double,
+    stats: TrackListeningStats?,
+): DoubleArray {
+    val similarity = if (distance.isFinite()) 1.0 / (1.0 + distance) else 0.0
+    val sharedArtists = seed.artists.count { it in candidate.artists }
+    val sharedGenres = seed.genres.count { it in candidate.genres }
+    val plays = stats?.playCount ?: 0
+    val skips = stats?.skipCount ?: 0
+    return doubleArrayOf(
+        1.0,
+        similarity,
+        if (sharedArtists > 0) 1.0 else 0.0,
+        minOf(sharedGenres, 3) / 3.0,
+        minOf(plays, 10) / 10.0,
+        skips.toDouble() / (plays + skips + 1),
+    )
+}
+
+private fun rankScore(weights: DoubleArray, features: DoubleArray): Double {
+    var score = 0.0
+    for (i in 0 until minOf(weights.size, features.size)) score += weights[i] * features[i]
+    return score
+}
+
+/** Trains a tiny L2-regularized logistic model. Exposed for unit tests. */
+internal fun trainLogisticWeights(samples: List<Pair<DoubleArray, Double>>): DoubleArray? {
+    if (samples.size < 2) return null
+    val featureCount = samples.first().first.size
+    if (featureCount != RANKING_FEATURE_COUNT) return null
+    if (samples.any { it.first.size != featureCount }) return null
+    val weights = DoubleArray(featureCount)
+    repeat(RANKING_ITERATIONS) {
+        val gradients = DoubleArray(featureCount)
+        for ((features, label) in samples) {
+            val probability = 1.0 / (1.0 + exp(-rankScore(weights, features)))
+            val error = label - probability
+            for (i in 0 until featureCount) gradients[i] += error * features[i]
+        }
+        for (i in 0 until featureCount) {
+            weights[i] +=
+                RANKING_LEARNING_RATE * (gradients[i] / samples.size - RANKING_L2 * weights[i])
+        }
+    }
+    return weights.takeIf { weights -> weights.all { it.isFinite() && abs(it) < 20.0 } }
+}
+
+private fun learnRankingWeights(
+    history: ListeningHistory,
+    libraryIndex: LibraryIndex,
+    analysisIndex: AnalysisIndex,
+    space: RecommendationSpace,
+    metric: RecommendationMetric,
+): DoubleArray? {
+    val tracks = libraryIndex.tracks
+    val positives = ArrayList<Pair<Long, Long>>()
+    for ((from, edges) in history.transitions) {
+        if (tracks[from] == null) continue
+        for ((to, count) in edges) {
+            if (tracks[to] == null) continue
+            repeat(minOf(count, 3)) { positives.add(from to to) }
+            if (positives.size >= MAX_RANKING_POSITIVES) break
+        }
+        if (positives.size >= MAX_RANKING_POSITIVES) break
+    }
+    if (positives.size < MIN_RANKING_POSITIVES) return null
+
+    val candidates = tracks.values.toList()
+    val samples = ArrayList<Pair<DoubleArray, Double>>(positives.size * 3)
+    for ((fromId, toId) in positives) {
+        val from = tracks[fromId] ?: continue
+        val to = tracks[toId] ?: continue
+        val fromFeatures = analysisIndex.entries[fromId]?.features ?: continue
+        val toFeatures = analysisIndex.entries[toId]?.features ?: continue
+        val fromVector = space.vectorFor(fromId, fromFeatures)
+        val toVector = space.vectorFor(toId, toFeatures)
+        samples.add(
+            rankingFeatures(
+                from,
+                to,
+                distance(metric, from, to, fromVector, toVector),
+                history.entries[toId],
+            ) to 1.0
+        )
+
+        val outgoing = history.transitions[fromId].orEmpty()
+        val random = kotlin.random.Random((fromId * 31 + toId).toInt())
+        var added = 0
+        var attempts = 0
+        while (added < RANKING_NEGATIVES_PER_POSITIVE && attempts < 20) {
+            attempts++
+            val negative = candidates[random.nextInt(candidates.size)]
+            if (
+                negative.id == fromId ||
+                    negative.id in outgoing ||
+                    !isRecommendable(negative, history)
+            ) {
+                continue
+            }
+            val negativeFeatures = analysisIndex.entries[negative.id]?.features ?: continue
+            val negativeVector = space.vectorFor(negative.id, negativeFeatures)
+            samples.add(
+                rankingFeatures(
+                    from,
+                    negative,
+                    distance(metric, from, negative, fromVector, negativeVector),
+                    history.entries[negative.id],
+                ) to 0.0
+            )
+            added++
+        }
+    }
+    return trainLogisticWeights(samples)
 }
 
 private class DiversityMetadata(
@@ -496,7 +647,9 @@ private fun rerankDiverse(
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
     fun baseScore(track: ScoredTrack): Double =
-        -track.distance + TRANSITION_SCORE_WEIGHT * track.transitionScore
+        -track.distance +
+            TRANSITION_SCORE_WEIGHT * track.transitionScore +
+            LEARNED_SCORE_WEIGHT * track.learnedScore
     val sorted = scored.sortedByDescending { baseScore(it) }
     val finiteScores =
         sorted.map { abs(baseScore(it)) }.filter { it.isFinite() }.sorted()

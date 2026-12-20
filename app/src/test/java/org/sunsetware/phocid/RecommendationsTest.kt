@@ -17,6 +17,7 @@ import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.normalize
 import org.sunsetware.phocid.data.recommend
 import org.sunsetware.phocid.data.recommendFromSeeds
+import org.sunsetware.phocid.data.trainLogisticWeights
 
 @RunWith(RobolectricTestRunner::class)
 class RecommendationsTest {
@@ -330,5 +331,23 @@ class RecommendationsTest {
                 .recordTransition(1L, 3L)
         val result = recommend(seed, index, AnalysisIndex(entries), history = history)
         assertThat(result.map { it.id }).containsExactly(1L, 3L, 2L)
+    }
+
+    @Test
+    fun logisticTraining_FavorsThePredictiveFeature() {
+        val samples =
+            (0 until 100).map { i ->
+                val positive = i % 2 == 0
+                doubleArrayOf(
+                    1.0,
+                    if (positive) 1.0 else 0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ) to if (positive) 1.0 else 0.0
+            }
+        val weights = trainLogisticWeights(samples)!!
+        assertThat(weights[1]).isGreaterThan(0.0)
     }
 }
