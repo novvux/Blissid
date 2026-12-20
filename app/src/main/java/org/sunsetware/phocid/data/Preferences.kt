@@ -168,39 +168,48 @@ data class Preferences(
         )
     }
 
+    // Derived values are lazy: every copy() of this class would otherwise recompile regexes and
+    // create two ICU collators, even when the changed preference is unrelated.
     @Transient
-    val blacklistRegexes = blacklist.mapNotNull {
-        try {
-            Regex(it, RegexOption.IGNORE_CASE)
-        } catch (_: Exception) {
-            null
+    val blacklistRegexes by lazy {
+        blacklist.mapNotNull {
+            try {
+                Regex(it, RegexOption.IGNORE_CASE)
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
     @Transient
-    val whitelistRegexes = whitelist.mapNotNull {
-        try {
-            Regex(it, RegexOption.IGNORE_CASE)
-        } catch (_: Exception) {
-            null
+    val whitelistRegexes by lazy {
+        whitelist.mapNotNull {
+            try {
+                Regex(it, RegexOption.IGNORE_CASE)
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
     @Transient
-    val tabs =
+    val tabs by lazy {
         tabOrderAndVisibility
             .filter { it.second }
             .mapNotNull { tabSettings[it.first] }
             .takeIf { it.isNotEmpty() } ?: listOf(tabSettings[LibraryScreenTabType.TRACKS]!!)
+    }
 
     @Transient
-    val notificationButtons =
+    val notificationButtons by lazy {
         notificationButtonOrderAndVisibility.filter { it.second }.map { it.first }
-
-    @Transient val sortingLocale = sortingLocaleLanguageTag?.let { Locale.forLanguageTag(it) }
+    }
 
     @Transient
-    val sortCollator =
+    val sortingLocale by lazy { sortingLocaleLanguageTag?.let { Locale.forLanguageTag(it) } }
+
+    @Transient
+    val sortCollator by lazy {
         (if (sortingLocale != null) Collator.getInstance(sortingLocale)
             else Collator.getInstance(SystemLocale))
             .apply {
@@ -208,13 +217,15 @@ data class Preferences(
                 (this as RuleBasedCollator).numericCollation = true
             }
             .freeze() as RuleBasedCollator
+    }
 
     @Transient
-    val searchCollator =
+    val searchCollator by lazy {
         (if (sortingLocale != null) Collator.getInstance(sortingLocale)
             else Collator.getInstance(SystemLocale))
             .apply { this.strength = Collator.PRIMARY }
             .freeze() as RuleBasedCollator
+    }
 }
 
 @Serializable
