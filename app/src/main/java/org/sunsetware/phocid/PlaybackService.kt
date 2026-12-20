@@ -757,8 +757,11 @@ class PlaybackService : MediaLibraryService() {
                 .setChannelCount(2)
                 .build()
         val support =
-            DefaultAudioOffloadSupportProvider(this)
-                .getAudioOffloadSupport(format, player.audioAttributes)
+            offloadFallback.getAudioOffloadSupport(
+                format,
+                player.audioAttributes,
+                DefaultAudioOffloadSupportProvider(this),
+            )
         Log.i(
             "Phocid",
             "Audio offload preference=$audioOffloading Opus offload supported=${support.isFormatSupported} gapless=${support.isGaplessSupported} speedChange=${support.isSpeedChangeSupported}",

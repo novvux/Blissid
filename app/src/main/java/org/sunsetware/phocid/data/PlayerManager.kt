@@ -147,9 +147,9 @@ class PlayerManager(
     }
 
     fun setTracks(tracks: List<Track>, index: Int?) {
-        if (index != null)
-            mediaController.setMediaItems(tracks.map { it.getMediaItem(null) }, index, 0)
-        else mediaController.setMediaItems(tracks.map { it.getMediaItem(null) })
+        val items = tracks.map { it.getMediaItemIdOnly() }
+        if (index != null) mediaController.setMediaItems(items, index, 0)
+        else mediaController.setMediaItems(items)
         mediaController.play()
     }
 

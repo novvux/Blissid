@@ -1,7 +1,12 @@
 package org.sunsetware.phocid.service
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -15,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class AudioOffloadFallback {
     private val failures = AtomicInteger(0)
+    private val supportCache = ConcurrentHashMap<SupportKey, AudioOffloadSupport>()
 
     @Volatile
     var isDisabled: Boolean = false
@@ -23,6 +29,27 @@ class AudioOffloadFallback {
     val failureCount: Int
         get() = failures.get()
 
+    /**
+     * Queries offload support at most once per format. Probing the audio HAL is not free, and the
+     * same format is queried again every time a track is prepared.
+     */
+    fun getAudioOffloadSupport(
+        format: Format,
+        audioAttributes: AudioAttributes,
+        delegate: DefaultAudioSink.AudioOffloadSupportProvider,
+    ): AudioOffloadSupport {
+        if (isDisabled) return AudioOffloadSupport.DEFAULT_UNSUPPORTED
+        val key =
+            SupportKey(
+                format.sampleMimeType,
+                format.sampleRate,
+                format.channelCount,
+                format.pcmEncoding,
+                audioAttributes,
+            )
+        return supportCache.getOrPut(key) { delegate.getAudioOffloadSupport(format, audioAttributes) }
+    }
+
     /** Marks offload as failed. Returns true if this was the first failure. */
     fun onFailure(): Boolean {
         if (isDisabled) return false
@@ -30,6 +57,14 @@ class AudioOffloadFallback {
         failures.incrementAndGet()
         return true
     }
+
+    private data class SupportKey(
+        val sampleMimeType: String?,
+        val sampleRate: Int,
+        val channelCount: Int,
+        val pcmEncoding: Int,
+        val audioAttributes: AudioAttributes,
+    )
 
     companion object {
         /**

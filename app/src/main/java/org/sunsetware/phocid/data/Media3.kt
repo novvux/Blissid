@@ -41,18 +41,19 @@ data class PlayerState(
 
 /** This method should work even if values of [UNSHUFFLED_INDEX_KEY] are discontinuous. */
 fun Player.capturePlayerState(): PlayerState {
-    val mediaItems = (0..<mediaItemCount).map { getMediaItemAt(it) }
-    fun getUnshuffledPlayQueueMapping(): List<Int> {
-        return mediaItems
-            .mapIndexedNotNull { index, mediaItem ->
-                mediaItem.getUnshuffledIndex()?.let { Pair(index, it) }
-            }
-            .sortedBy { it.second }
-            .map { it.first }
+    val count = mediaItemCount
+    val actualPlayQueue = ArrayList<Long>(count)
+    val unshuffledPlayQueue =
+        if (shuffleModeEnabled) ArrayList<Pair<Int, Int>>(count) else null
+    for (index in 0..<count) {
+        val mediaItem = getMediaItemAt(index)
+        actualPlayQueue.add(mediaItem.mediaId.toLong())
+        if (unshuffledPlayQueue != null) {
+            mediaItem.getUnshuffledIndex()?.let { unshuffledPlayQueue.add(index to it) }
+        }
     }
-    val actualPlayQueue = mediaItems.map { it.mediaId.toLong() }
     return PlayerState(
-        if (shuffleModeEnabled) getUnshuffledPlayQueueMapping() else null,
+        unshuffledPlayQueue?.sortedBy { it.second }?.map { it.first },
         actualPlayQueue,
         currentMediaItemIndex,
         if (isPlaying) 0 else currentPosition,
@@ -93,7 +94,15 @@ fun transformOnSetTracks(
     index: Int?,
 ): Pair<List<MediaItem>, Int> {
     if (!shuffle) {
-        return mediaItems.map { it.setUnshuffledIndex(null) } to (index ?: 0)
+        return mediaItems.map {
+            // Rebuilding every item would allocate a new Bundle for the whole queue even when
+            // there is no shuffle index to clear.
+            if (it.mediaMetadata.extras?.containsKey(UNSHUFFLED_INDEX_KEY) == true) {
+                it.setUnshuffledIndex(null)
+            } else {
+                it
+            }
+        } to (index ?: 0)
     } else {
         val shuffledIndices =
             if (index != null) {
@@ -135,6 +144,15 @@ fun transformMediaSessionCallbackItems(
     }
 
     return items
+}
+
+/**
+ * Minimal item for controller-to-session calls. The session rebuilds full items from the library
+ * index in [transformMediaSessionCallbackItems], so sending metadata from the controller would
+ * only duplicate work and IPC payload.
+ */
+fun Track.getMediaItemIdOnly(): MediaItem {
+    return MediaItem.Builder().setMediaId(id.toString()).build()
 }
 
 fun Track.getMediaItem(unshuffledIndex: Int?): MediaItem {

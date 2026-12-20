@@ -1,7 +1,12 @@
 package org.sunsetware.phocid
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
 import org.sunsetware.phocid.service.AudioOffloadErrors
@@ -40,6 +45,44 @@ class AudioOffloadFallbackTest {
     fun unrelatedSinkErrorIsIgnored() {
         assertThat(AudioOffloadErrors.isOffloadAudioSinkError(RuntimeException("boom"), true))
             .isFalse()
+    }
+
+    @Test
+    fun offloadSupportIsCachedPerFormat() {
+        val fallback = AudioOffloadFallback()
+        var queries = 0
+        val delegate =
+            object : DefaultAudioSink.AudioOffloadSupportProvider {
+                override fun getAudioOffloadSupport(
+                    format: Format,
+                    audioAttributes: AudioAttributes,
+                ): AudioOffloadSupport {
+                    queries++
+                    return AudioOffloadSupport.Builder().setIsFormatSupported(true).build()
+                }
+            }
+        val format =
+            Format.Builder()
+                .setSampleMimeType(MimeTypes.AUDIO_OPUS)
+                .setSampleRate(48_000)
+                .setChannelCount(2)
+                .build()
+        val attributes =
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build()
+
+        assertThat(fallback.getAudioOffloadSupport(format, attributes, delegate).isFormatSupported)
+            .isTrue()
+        assertThat(fallback.getAudioOffloadSupport(format, attributes, delegate).isFormatSupported)
+            .isTrue()
+        assertThat(queries).isEqualTo(1)
+
+        fallback.onFailure()
+        assertThat(fallback.getAudioOffloadSupport(format, attributes, delegate).isFormatSupported)
+            .isFalse()
+        assertThat(queries).isEqualTo(1)
     }
 
     @Test

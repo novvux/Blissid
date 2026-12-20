@@ -161,12 +161,10 @@ fun CustomizedPlayer(
                                     format: Format,
                                     audioAttributes: AudioAttributes,
                                 ): AudioOffloadSupport {
-                                    if (offloadFallback.isDisabled) {
-                                        return AudioOffloadSupport.DEFAULT_UNSUPPORTED
-                                    }
-                                    return offloadSupportProvider.getAudioOffloadSupport(
+                                    return offloadFallback.getAudioOffloadSupport(
                                         format,
                                         audioAttributes,
+                                        offloadSupportProvider,
                                     )
                                 }
                             },
