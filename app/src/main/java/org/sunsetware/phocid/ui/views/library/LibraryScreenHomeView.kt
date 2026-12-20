@@ -115,6 +115,7 @@ import org.sunsetware.phocid.ui.views.playlistCollectionMultiSelectMenuItems
 import org.sunsetware.phocid.ui.views.trackMenuItemsLibrary
 import org.sunsetware.phocid.utils.STOP_TIMEOUT
 import org.sunsetware.phocid.utils.coerceInOrMin
+import org.sunsetware.phocid.utils.map
 
 @Immutable
 data class LibraryScreenHomeViewItem(
@@ -142,6 +143,31 @@ data class LibraryScreenHomeViewItem(
     }
 }
 
+/**
+ * Only the preferences that affect one library tab. Equality is based on those raw values so
+ * unrelated preference changes don't re-sort and re-group every tab.
+ */
+private class TabPreferences(
+    val preferences: Preferences,
+    private val tabType: LibraryScreenTabType,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TabPreferences || tabType != other.tabType) return false
+        return preferences.tabSettings[tabType] == other.preferences.tabSettings[tabType] &&
+            preferences.sortingLocaleLanguageTag == other.preferences.sortingLocaleLanguageTag &&
+            preferences.folderTabRoot == other.preferences.folderTabRoot
+    }
+
+    override fun hashCode(): Int {
+        var result = tabType.hashCode()
+        result = 31 * result + (preferences.tabSettings[tabType]?.hashCode() ?: 0)
+        result = 31 * result + (preferences.sortingLocaleLanguageTag?.hashCode() ?: 0)
+        result = 31 * result + (preferences.folderTabRoot?.hashCode() ?: 0)
+        return result
+    }
+}
+
 class LibraryScreenHomeViewState(
     coroutineScope: CoroutineScope,
     preferences: StateFlow<Preferences>,
@@ -160,12 +186,15 @@ class LibraryScreenHomeViewState(
             )
     val tabStates =
         LibraryScreenTabType.entries.associateWith { tabType ->
+            val tabPreferences =
+                preferences.map(coroutineScope) { TabPreferences(it, tabType) }
             val items =
                 if (tabType != LibraryScreenTabType.PLAYLISTS) {
-                    combine(preferences, libraryIndex, debouncedSearchQuery) {
-                            preferences,
+                    combine(tabPreferences, libraryIndex, debouncedSearchQuery) {
+                            tabPreferences,
                             libraryIndex,
                             searchQuery ->
+                            val preferences = tabPreferences.preferences
                             when (tabType) {
                                 LibraryScreenTabType.TRACKS ->
                                     trackItems(preferences, libraryIndex, searchQuery)
@@ -189,11 +218,11 @@ class LibraryScreenHomeViewState(
                             emptyList(),
                         )
                 } else {
-                    combine(preferences, playlistManager.playlists, debouncedSearchQuery) {
-                            preferences,
+                    combine(tabPreferences, playlistManager.playlists, debouncedSearchQuery) {
+                            tabPreferences,
                             playlists,
                             searchQuery ->
-                            playlistItems(preferences, playlists, searchQuery)
+                            playlistItems(tabPreferences.preferences, playlists, searchQuery)
                         }
                         .flowOn(Dispatchers.Default)
                         .stateIn(

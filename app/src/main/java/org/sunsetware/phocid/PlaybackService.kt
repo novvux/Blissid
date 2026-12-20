@@ -44,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -68,6 +69,16 @@ import org.sunsetware.phocid.service.AudioOffloadFallback
 import org.sunsetware.phocid.service.CustomizedBitmapLoader
 import org.sunsetware.phocid.service.CustomizedPlayer
 import org.sunsetware.phocid.utils.Random
+
+private data class PlaybackPreferences(
+    val playOnOutputDeviceConnection: Boolean,
+    val pauseOnFocusLoss: Boolean,
+    val audioOffloading: Boolean,
+    val reshuffleOnRepeat: Boolean,
+    val defaultShuffleModeTrack: DefaultShuffleMode,
+    val defaultShuffleModeList: DefaultShuffleMode,
+    val maxSeekToPreviousPositionMs: Long,
+)
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
@@ -134,6 +145,18 @@ class PlaybackService : MediaLibraryService() {
         )
         mainScope.launch {
             GlobalData.preferences
+                .map {
+                    PlaybackPreferences(
+                        it.playOnOutputDeviceConnection,
+                        it.pauseOnFocusLoss,
+                        it.audioOffloading,
+                        it.reshuffleOnRepeat,
+                        it.defaultShuffleModeTrack,
+                        it.defaultShuffleModeList,
+                        it.previousButtonRestartsCurrentTrack.maxSeekToPreviousPositionMs,
+                    )
+                }
+                .distinctUntilChanged()
                 .onEach { preferences ->
                     playOnOutputDeviceConnection = preferences.playOnOutputDeviceConnection
                     player.setAudioAttributes(player.audioAttributes, preferences.pauseOnFocusLoss)
@@ -143,7 +166,7 @@ class PlaybackService : MediaLibraryService() {
                     defaultShuffleModeTrack = preferences.defaultShuffleModeTrack
                     defaultShuffleModeList = preferences.defaultShuffleModeList
                     player.inner.setMaxSeekToPreviousPositionMs(
-                        preferences.previousButtonRestartsCurrentTrack.maxSeekToPreviousPositionMs,
+                        preferences.maxSeekToPreviousPositionMs,
                     )
                 }
                 .collect()
