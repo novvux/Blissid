@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.serializer
 
@@ -74,24 +73,19 @@ fun loadCbor(type: KType, context: Context, fileName: String, isCache: Boolean):
     val directory = if (isCache) context.cacheDir else context.filesDir
     val file = File(directory, fileName)
     val backupFile = File(directory, "$fileName.bak")
+    val cbor = Cbor { ignoreUnknownKeys = true }
     return try {
-        Cbor { ignoreUnknownKeys = true }
-            .decodeFromByteArray(Cbor.serializersModule.serializer(type), file.readBytes())
+        cbor.decodeFromByteArray(Cbor.serializersModule.serializer(type), file.readBytes())
     } catch (ex: Exception) {
-        if (ex is SerializationException || ex is IllegalArgumentException) {
-            Log.e("loadCbor", "$fileName is corrupted, loading backup")
-            try {
-                Cbor { ignoreUnknownKeys = true }
-                    .decodeFromByteArray(
-                        Cbor.serializersModule.serializer(type),
-                        backupFile.readBytes(),
-                    )
-            } catch (ex2: Exception) {
-                Log.e("loadCbor", "$fileName's backup is corrupted", ex2)
-                null
-            }
-        } else {
-            Log.e("loadCbor", "Can't load $fileName", ex)
+        // A failed save can leave only the backup behind, so try it for missing files too.
+        Log.e("loadCbor", "Can't load $fileName, loading backup", ex)
+        try {
+            cbor.decodeFromByteArray(
+                Cbor.serializersModule.serializer(type),
+                backupFile.readBytes(),
+            )
+        } catch (ex2: Exception) {
+            Log.e("loadCbor", "$fileName's backup is corrupted", ex2)
             null
         }
     }
@@ -111,17 +105,25 @@ fun saveCbor(
     val directory = if (isCache) context.cacheDir else context.filesDir
     val file = File(directory, fileName)
     val backupFile = File(directory, "$fileName.bak")
-    try {
-        file.copyTo(backupFile, true)
-    } catch (ex: Exception) {
-        Log.e("saveCbor", "Can't create backup for $fileName", ex)
-    }
-    try {
-        file.writeBytes(Cbor.encodeToByteArray(Cbor.serializersModule.serializer(type), value))
-        return true
+    val tempFile = File(directory, "$fileName.tmp")
+    return try {
+        tempFile.writeBytes(Cbor.encodeToByteArray(Cbor.serializersModule.serializer(type), value))
+        if (file.exists()) {
+            // Renaming is atomic and avoids copying the whole (potentially large) file.
+            backupFile.delete()
+            if (!file.renameTo(backupFile)) {
+                file.copyTo(backupFile, true)
+                file.delete()
+            }
+        }
+        if (!tempFile.renameTo(file)) {
+            tempFile.copyTo(file, true)
+            tempFile.delete()
+        }
+        true
     } catch (ex: Exception) {
         Log.e("saveCbor", "Can't save $fileName", ex)
-        return false
+        false
     }
 }
 
