@@ -263,8 +263,10 @@ class PlaybackService : MediaLibraryService() {
         val thresholdMs =
             if (durationMs > 0) (durationMs / 2).coerceIn(10_000L, 60_000L) else 10_000L
         val now = System.currentTimeMillis()
+        val completion =
+            if (durationMs > 0) (playedMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
         GlobalData.listeningHistory.update { history ->
-            if (playedMs >= thresholdMs) history.recordPlay(trackId, now)
+            if (playedMs >= thresholdMs) history.recordPlay(trackId, now, completion)
             else history.recordSkip(trackId, now)
         }
     }
@@ -272,7 +274,13 @@ class PlaybackService : MediaLibraryService() {
     private fun updateListeningSession(player: Player) {
         val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (trackId != listeningTrackId) {
+            val previousTrackId = listeningTrackId
             finishListeningSession()
+            if (previousTrackId != null && trackId != null) {
+                GlobalData.listeningHistory.update {
+                    it.recordTransition(previousTrackId, trackId)
+                }
+            }
             listeningTrackId = trackId
             listeningTrackPlayedMs = 0L
             listeningTrackStartedAt = 0L
