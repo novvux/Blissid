@@ -288,4 +288,47 @@ class RecommendationsTest {
             recommend(seed, index, AnalysisIndex(entries), history = history, now = now)
         assertThat(result.map { it.id }).containsExactly(1L, 4L, 3L, 2L)
     }
+
+    @Test
+    fun recommend_dislikedTracksAndBannedArtists_AreExcluded() {
+        val seed = track(1)
+        val disliked = track(2)
+        val banned = track(3, listOf("Banned"), emptyList())
+        val included = track(4)
+        val index = libraryIndex(listOf(seed, disliked, banned, included))
+        val entries =
+            mapOf(
+                1L to AnalysisEntry(1, 1, features(1.0)),
+                2L to AnalysisEntry(2, 1, features(1.0)),
+                3L to AnalysisEntry(3, 1, features(1.0)),
+                4L to AnalysisEntry(4, 1, features(1.0)),
+            )
+        val history =
+            ListeningHistory()
+                .setDisliked(2L, true)
+                .banArtist("Banned")
+        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+        assertThat(result.map { it.id }).containsExactly(1L, 4L)
+    }
+
+    @Test
+    fun recommend_observedTransition_IsPreferred() {
+        val seed = track(1)
+        val other = track(2)
+        val followed = track(3)
+        val index = libraryIndex(listOf(seed, other, followed))
+        val entries =
+            mapOf(
+                1L to AnalysisEntry(1, 1, features(1.0)),
+                2L to AnalysisEntry(2, 1, features(1.0)),
+                3L to AnalysisEntry(3, 1, features(1.0)),
+            )
+        val history =
+            ListeningHistory()
+                .recordTransition(1L, 3L)
+                .recordTransition(1L, 3L)
+                .recordTransition(1L, 3L)
+        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+        assertThat(result.map { it.id }).containsExactly(1L, 3L, 2L)
+    }
 }

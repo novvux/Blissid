@@ -103,7 +103,8 @@ fun recommend(
         libraryIndex.tracks.values.filter { track ->
             track.id != seed.id &&
                 track.id !in excludeIds &&
-                analysisIndex.entries[track.id]?.features != null
+                analysisIndex.entries[track.id]?.features != null &&
+                isRecommendable(track, history)
         }
     if (candidates.isEmpty()) return emptyList()
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
@@ -115,6 +116,7 @@ fun recommend(
         ScoredTrack(
             track = track,
             distance = distance(metric, seed, track, seedVector, candidateVector),
+            transitionScore = transitionAffinity(history, seed.id, track.id),
             albumKey = track.albumKey,
             listeningStats = history.entries[track.id],
         )
@@ -150,7 +152,9 @@ fun recommendFromSeeds(
     val seedIds = validSeeds.map { it.id }.toSet()
     val candidates =
         libraryIndex.tracks.values.filter { track ->
-            track.id !in seedIds && analysisIndex.entries[track.id]?.features != null
+            track.id !in seedIds &&
+                analysisIndex.entries[track.id]?.features != null &&
+                isRecommendable(track, history)
         }
     if (candidates.isEmpty()) return emptyList()
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
@@ -162,6 +166,7 @@ fun recommendFromSeeds(
         val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
         val candidateVector = space.vectorFor(candidate.id, features)
         var best = Double.MAX_VALUE
+        var transition = 0.0
         for (i in validSeeds.indices) {
             val d =
                 distance(
@@ -172,10 +177,13 @@ fun recommendFromSeeds(
                     candidateVector,
                 )
             if (d < best) best = d
+            transition =
+                maxOf(transition, transitionAffinity(history, validSeeds[i].id, candidate.id))
         }
         ScoredTrack(
             track = candidate,
             distance = best,
+            transitionScore = transition,
             albumKey = candidate.albumKey,
             listeningStats = history.entries[candidate.id],
         )
@@ -276,6 +284,7 @@ private object RecommendationSpaceCache {
 private data class ScoredTrack(
     val track: Track,
     val distance: Double,
+    val transitionScore: Double,
     val albumKey: AlbumKey?,
     val listeningStats: TrackListeningStats?,
 )
@@ -453,6 +462,24 @@ private const val RECENT_PLAY_COOLDOWN_MILLIS = 6 * 60 * 60 * 1000L
 private const val RECENT_PLAY_PENALTY = 0.8
 private const val SKIP_RATE_PENALTY = 0.5
 private const val PLAY_COUNT_BONUS = 0.04
+private const val COMPLETION_LOW_PENALTY = 0.6
+private const val COMPLETION_HIGH_BONUS = 0.8
+private const val DISLIKE_PENALTY = 5.0
+private const val TRANSITION_SCORE_WEIGHT = 0.5
+
+/** Explicit feedback wins over similarity: never recommend disliked tracks or banned artists. */
+private fun isRecommendable(track: Track, history: ListeningHistory): Boolean {
+    if (history.entries[track.id]?.disliked == true) return false
+    return track.artists.none { it in history.bannedArtists }
+}
+
+/** How strongly [toId] tends to follow [fromId], normalized to 0..1 per source track. */
+private fun transitionAffinity(history: ListeningHistory, fromId: Long, toId: Long): Double {
+    val outgoing = history.transitions[fromId] ?: return 0.0
+    val count = outgoing[toId] ?: return 0.0
+    val max = outgoing.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+    return count.toDouble() / max
+}
 
 private class DiversityMetadata(
     val artistIds: IntArray,
@@ -468,9 +495,12 @@ private fun rerankDiverse(
     now: Long,
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
-    val sorted = scored.sortedBy { it.distance }
-    val finiteDistances = sorted.map { it.distance }.filter { it.isFinite() }.sorted()
-    val median = if (finiteDistances.isEmpty()) 0.0 else finiteDistances[finiteDistances.size / 2]
+    fun baseScore(track: ScoredTrack): Double =
+        -track.distance + TRANSITION_SCORE_WEIGHT * track.transitionScore
+    val sorted = scored.sortedByDescending { baseScore(it) }
+    val finiteScores =
+        sorted.map { abs(baseScore(it)) }.filter { it.isFinite() }.sorted()
+    val median = if (finiteScores.isEmpty()) 0.0 else finiteScores[finiteScores.size / 2]
     val penaltyScale = (abs(median) * 0.5).coerceAtLeast(1e-6)
 
     // Resolve artist/album/genre strings to compact integer IDs once instead of hashing strings
@@ -540,7 +570,7 @@ private fun rerankDiverse(
 
     while (selectedTracks.size < count) {
         var bestIndex = -1
-        var bestScore = Double.POSITIVE_INFINITY
+        var bestScore = Double.NEGATIVE_INFINITY
         for (index in 0 until candidateCount) {
             if (selected[index]) continue
 
@@ -579,8 +609,9 @@ private fun rerankDiverse(
                 if (shared > 0) penalty += shared * DIVERSITY_GENRE_PENALTY
             }
             val score =
-                sorted[index].distance + penaltyScale * (penalty + personalizationBonuses[index])
-            if (bestIndex == -1 || score < bestScore) {
+                baseScore(sorted[index]) -
+                    penaltyScale * (penalty + personalizationBonuses[index])
+            if (bestIndex == -1 || score > bestScore) {
                 bestIndex = index
                 bestScore = score
             }
@@ -617,6 +648,12 @@ private fun personalizationPenalty(stats: TrackListeningStats?, now: Long): Doub
         val attempts = stats.playCount + stats.skipCount
         penalty += stats.skipCount.toDouble() / attempts.coerceAtLeast(1) * SKIP_RATE_PENALTY
     }
+    if (stats.playCount > 0) {
+        val completion = stats.averageCompletion.toDouble()
+        if (completion < 0.5) penalty += (0.5 - completion) * COMPLETION_LOW_PENALTY
+        else if (completion > 0.8) penalty -= (completion - 0.8) * COMPLETION_HIGH_BONUS
+    }
+    if (stats.disliked) penalty += DISLIKE_PENALTY
     penalty -= minOf(stats.playCount, 10) * PLAY_COUNT_BONUS
     return penalty
 }
