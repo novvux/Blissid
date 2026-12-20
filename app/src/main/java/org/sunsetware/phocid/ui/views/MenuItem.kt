@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.pm.ShortcutManagerCompat
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.sunsetware.phocid.R
@@ -108,6 +110,32 @@ fun trackMenuItems(
         MenuItem.Button(Strings[R.string.track_details], Icons.Filled.Info) {
             uiManager.openDialog(TrackDetailsDialog(track))
         }
+    val feedback =
+        buildList {
+            val disliked = GlobalData.listeningHistory.value.entries[track.id]?.disliked == true
+            add(
+                MenuItem.Button(
+                    Strings[
+                        if (disliked) R.string.track_remove_not_interested
+                        else R.string.track_not_interested],
+                    Icons.Filled.Block,
+                ) {
+                    GlobalData.listeningHistory.update { it.setDisliked(track.id, !disliked) }
+                    uiManager.toast(Strings[R.string.toast_recommendations_updated])
+                },
+            )
+            track.artists.firstOrNull()?.let { artist ->
+                add(
+                    MenuItem.Button(
+                        Strings[R.string.track_dont_recommend_artist].icuFormat(artist),
+                        Icons.Filled.Block,
+                    ) {
+                        GlobalData.listeningHistory.update { it.banArtist(artist) }
+                        uiManager.toast(Strings[R.string.toast_recommendations_updated])
+                    },
+                )
+            }
+        }
     val radio =
         if (uiManager.currentPreferences.blissAnalysisEnabled) {
             listOf(
@@ -174,7 +202,15 @@ fun trackMenuItems(
             emptyList()
         }
 
-    return queue + playlist + share + radio + MenuItem.Divider + artists + album + details
+    return queue +
+        playlist +
+        share +
+        radio +
+        MenuItem.Divider +
+        artists +
+        album +
+        details +
+        feedback
 }
 
 @Stable

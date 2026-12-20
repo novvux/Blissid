@@ -128,6 +128,7 @@ import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -154,6 +155,7 @@ import org.sunsetware.phocid.data.PreviousButtonRestartsCurrentTrack
 import org.sunsetware.phocid.data.RecommendationMetric
 import org.sunsetware.phocid.data.ShapePreference
 import org.sunsetware.phocid.data.TabStylePreference
+import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.globals.format
 import org.sunsetware.phocid.ui.components.Scrollbar
@@ -902,6 +904,17 @@ private val Recommendations =
                     updatePreferences {
                         it.copy(dailyMixRestockToken = it.dailyMixRestockToken + 1)
                     }
+                },
+            ),
+            Item.Clickable(
+                title = { Strings[R.string.preferences_recommendation_clear_history] },
+                subtitle = {
+                    Strings[R.string.preferences_recommendation_clear_history_subtitle]
+                },
+                icon = Icons.Filled.ClearAll,
+                onClick = {
+                    GlobalData.listeningHistory.update { it.clear() }
+                    uiManager.toast(Strings[R.string.toast_listening_history_cleared])
                 },
             ),
         ),
