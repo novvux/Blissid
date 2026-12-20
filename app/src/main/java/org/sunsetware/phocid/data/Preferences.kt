@@ -83,6 +83,7 @@ data class Preferences(
     // Playback
     val playOnOutputDeviceConnection: Boolean = false,
     val pauseOnFocusLoss: Boolean = true,
+    val autoplay: Boolean = true,
     val reshuffleOnRepeat: Boolean = false,
     val defaultShuffleModeTrack: DefaultShuffleMode = DefaultShuffleMode.KEEP_CURRENT,
     val defaultShuffleModeList: DefaultShuffleMode = DefaultShuffleMode.KEEP_CURRENT,

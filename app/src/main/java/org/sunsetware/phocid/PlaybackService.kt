@@ -37,6 +37,7 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -52,12 +53,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.capturePlayerState
 import org.sunsetware.phocid.data.captureTransientState
 import org.sunsetware.phocid.data.getChildMediaItems
 import org.sunsetware.phocid.data.getMediaItem
 import org.sunsetware.phocid.data.isFavorite
+import org.sunsetware.phocid.data.recommendFromSeeds
 import org.sunsetware.phocid.data.restorePlayerState
 import org.sunsetware.phocid.data.search
 import org.sunsetware.phocid.data.transformMediaSessionCallbackItems
@@ -73,12 +76,16 @@ import org.sunsetware.phocid.utils.Random
 private data class PlaybackPreferences(
     val playOnOutputDeviceConnection: Boolean,
     val pauseOnFocusLoss: Boolean,
+    val autoplay: Boolean,
     val audioOffloading: Boolean,
     val reshuffleOnRepeat: Boolean,
     val defaultShuffleModeTrack: DefaultShuffleMode,
     val defaultShuffleModeList: DefaultShuffleMode,
     val maxSeekToPreviousPositionMs: Long,
 )
+
+private const val AUTOPLAY_TRACK_COUNT = 20
+private const val AUTOPLAY_SEED_COUNT = 5
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
@@ -92,6 +99,8 @@ class PlaybackService : MediaLibraryService() {
     @Volatile private var timerFinishLastTrack = true
     @Volatile private var playOnOutputDeviceConnection = false
     @Volatile private var audioOffloading = true
+    @Volatile private var autoplayEnabled = true
+    private var autoplayJob: Job? = null
     private val offloadFallback = AudioOffloadFallback.processWide
     private var appliedOffloadPreferences: AudioOffloadPreferences? = null
     @Volatile private var offloadedPlaybackActive = false
@@ -150,6 +159,7 @@ class PlaybackService : MediaLibraryService() {
                     PlaybackPreferences(
                         it.playOnOutputDeviceConnection,
                         it.pauseOnFocusLoss,
+                        it.autoplay,
                         it.audioOffloading,
                         it.reshuffleOnRepeat,
                         it.defaultShuffleModeTrack,
@@ -161,6 +171,7 @@ class PlaybackService : MediaLibraryService() {
                 .onEach { preferences ->
                     playOnOutputDeviceConnection = preferences.playOnOutputDeviceConnection
                     player.setAudioAttributes(player.audioAttributes, preferences.pauseOnFocusLoss)
+                    autoplayEnabled = preferences.autoplay
                     audioOffloading = preferences.audioOffloading
                     player.updateAudioOffloading(audioOffloading)
                     reshuffleOnRepeat = preferences.reshuffleOnRepeat
@@ -271,6 +282,48 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun maybeAutoplay(player: Player) {
+        if (!autoplayEnabled || !player.playWhenReady || autoplayJob != null) return
+        val history = GlobalData.listeningHistory.value
+        val library = GlobalData.libraryIndex.value
+        val seeds =
+            history.entries.entries
+                .asSequence()
+                .filter { it.value.lastPlayedAt > 0 && !it.value.disliked }
+                .sortedByDescending { it.value.lastPlayedAt }
+                .mapNotNull { library.tracks[it.key] }
+                .take(AUTOPLAY_SEED_COUNT)
+                .toList()
+        if (seeds.isEmpty()) return
+        val queueIds =
+            (0..<player.mediaItemCount)
+                .mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+                .toSet()
+        autoplayJob = mainScope.launch {
+            try {
+                val recommendations =
+                    withContext(Dispatchers.Default) {
+                            recommendFromSeeds(
+                                seeds,
+                                library,
+                                GlobalData.analysisIndex.value,
+                                count = AUTOPLAY_TRACK_COUNT,
+                                metric = GlobalData.preferences.value.radioMetric,
+                                history = history,
+                                now = System.currentTimeMillis(),
+                            )
+                        }
+                        .filter { it.id !in queueIds }
+                // The user may have started something else while this was generated.
+                if (recommendations.isEmpty() || player.playbackState != Player.STATE_ENDED) return@launch
+                player.addMediaItems(recommendations.map { it.getMediaItem(null) })
+                player.play()
+            } finally {
+                autoplayJob = null
+            }
+        }
+    }
+
     private fun updateListeningSession(player: Player) {
         val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (trackId != listeningTrackId) {
@@ -320,6 +373,7 @@ class PlaybackService : MediaLibraryService() {
                         player.playbackState == Player.STATE_ENDED
                 ) {
                     finishListeningSession()
+                    maybeAutoplay(player)
                 }
                 if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
                     if (player.isPlaying) updateListeningSession(player)

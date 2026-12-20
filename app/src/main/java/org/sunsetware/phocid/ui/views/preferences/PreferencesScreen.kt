@@ -789,6 +789,13 @@ private val Playback =
                 },
             ),
             Item.Toggle(
+                title = { Strings[R.string.preferences_autoplay] },
+                subtitle = { Strings[R.string.preferences_autoplay_subtitle] },
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                value = { it.autoplay },
+                onSetValue = { preferences, new -> preferences.copy(autoplay = new) },
+            ),
+            Item.Toggle(
                 title = { Strings[R.string.preferences_reshuffle_on_repeat] },
                 subtitle = { null },
                 icon = Icons.Filled.Shuffle,

@@ -164,6 +164,8 @@
     <string name="preferences_artwork_color_vibrant_first">Prefer vibrant</string>
     <string name="preferences_audio_offloading">Audio offloading</string>
     <string name="preferences_audio_offloading_subtitle">Reduces battery usage, but may cause playback issues.</string>
+    <string name="preferences_autoplay">Autoplay</string>
+    <string name="preferences_autoplay_subtitle">Continue with similar tracks when the queue ends</string>
     <!-- "Cards" are rectangular list items displayed on the main screen. -->
     <string name="preferences_colored_cards">Color cards based on artwork</string>
     <string name="preferences_colored_global_theme">Change theme color based on artwork</string>
