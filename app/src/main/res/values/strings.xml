@@ -148,6 +148,8 @@
     <string name="preferences_recommendation_count">Recommended track count</string>
     <string name="preferences_recommendation_prefer_different_artists">Prefer different artists</string>
     <string name="preferences_recommendation_prefer_different_artists_subtitle">Avoid repeats from the same artists</string>
+    <string name="preferences_recommendation_feedback">Dislikes and artist bans</string>
+    <string name="preferences_recommendation_feedback_subtitle">Exclude tracks marked “not interested” and banned artists. Usually unnecessary for a local library.</string>
     <string name="playlist_special_daily_mix">Daily mix</string>
     <string name="playlist_special_recent">Recently played</string>
     <string name="preferences_recommendation_bliss_analysis">Enable recommendations</string>

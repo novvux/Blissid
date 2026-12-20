@@ -98,6 +98,7 @@ fun recommend(
     metric: RecommendationMetric = RecommendationMetric.EUCLIDEAN,
     history: ListeningHistory = ListeningHistory(),
     now: Long = System.currentTimeMillis(),
+    useNegativeFeedback: Boolean = false,
 ): List<Track> {
     if (analysisIndex.entries[seed.id]?.features == null) return emptyList()
     val candidates =
@@ -105,13 +106,21 @@ fun recommend(
             track.id != seed.id &&
                 track.id !in excludeIds &&
                 analysisIndex.entries[track.id]?.features != null &&
-                isRecommendable(track, history)
+                isRecommendable(track, history, useNegativeFeedback)
         }
     if (candidates.isEmpty()) return emptyList()
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
     val seedEntry = analysisIndex.entries.getValue(seed.id)
     val seedVector = space.vectorFor(seed.id, checkNotNull(seedEntry.features))
-    val rankingWeights = learnRankingWeights(history, libraryIndex, analysisIndex, space, metric)
+    val rankingWeights =
+        learnRankingWeights(
+            history,
+            libraryIndex,
+            analysisIndex,
+            space,
+            metric,
+            useNegativeFeedback,
+        )
     val scored = candidates.map { track ->
         val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
         val candidateVector = space.vectorFor(track.id, features)
@@ -136,6 +145,7 @@ fun recommend(
             maxTracksPerArtist = null,
             contextTracks = listOf(seed),
             now = now,
+            useNegativeFeedback = useNegativeFeedback,
         )
 }
 
@@ -153,6 +163,7 @@ fun recommendFromSeeds(
     maxTracksPerArtist: Int = 5,
     history: ListeningHistory = ListeningHistory(),
     now: Long = System.currentTimeMillis(),
+    useNegativeFeedback: Boolean = false,
 ): List<Track> {
     if (seeds.isEmpty()) return emptyList()
     val validSeeds = seeds.filter { analysisIndex.entries[it.id]?.features != null }
@@ -162,7 +173,7 @@ fun recommendFromSeeds(
         libraryIndex.tracks.values.filter { track ->
             track.id !in seedIds &&
                 analysisIndex.entries[track.id]?.features != null &&
-                isRecommendable(track, history)
+                isRecommendable(track, history, useNegativeFeedback)
         }
     if (candidates.isEmpty()) return emptyList()
     val space = analyzeSpace(analysisIndex, libraryIndex, metric)
@@ -170,7 +181,15 @@ fun recommendFromSeeds(
         val features = checkNotNull(analysisIndex.entries.getValue(seed.id).features)
         space.vectorFor(seed.id, features)
     }
-    val rankingWeights = learnRankingWeights(history, libraryIndex, analysisIndex, space, metric)
+    val rankingWeights =
+        learnRankingWeights(
+            history,
+            libraryIndex,
+            analysisIndex,
+            space,
+            metric,
+            useNegativeFeedback,
+        )
     val scored = candidates.map { candidate ->
         val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
         val candidateVector = space.vectorFor(candidate.id, features)
@@ -214,6 +233,7 @@ fun recommendFromSeeds(
         maxTracksPerArtist = maxTracksPerArtist,
         contextTracks = validSeeds,
         now = now,
+        useNegativeFeedback = useNegativeFeedback,
     )
 }
 
@@ -501,7 +521,12 @@ private const val MAX_RANKING_POSITIVES = 300
 private const val RANKING_NEGATIVES_PER_POSITIVE = 2
 
 /** Explicit feedback wins over similarity: never recommend disliked tracks or banned artists. */
-private fun isRecommendable(track: Track, history: ListeningHistory): Boolean {
+private fun isRecommendable(
+    track: Track,
+    history: ListeningHistory,
+    useNegativeFeedback: Boolean,
+): Boolean {
+    if (!useNegativeFeedback) return true
     if (history.entries[track.id]?.disliked == true) return false
     return track.artists.none { it in history.bannedArtists }
 }
@@ -570,6 +595,7 @@ private fun learnRankingWeights(
     analysisIndex: AnalysisIndex,
     space: RecommendationSpace,
     metric: RecommendationMetric,
+    useNegativeFeedback: Boolean,
 ): DoubleArray? {
     val tracks = libraryIndex.tracks
     val positives = ArrayList<Pair<Long, Long>>()
@@ -612,7 +638,7 @@ private fun learnRankingWeights(
             if (
                 negative.id == fromId ||
                     negative.id in outgoing ||
-                    !isRecommendable(negative, history)
+                    !isRecommendable(negative, history, useNegativeFeedback)
             ) {
                 continue
             }
@@ -644,6 +670,7 @@ private fun rerankDiverse(
     maxTracksPerArtist: Int?,
     contextTracks: List<Track>,
     now: Long,
+    useNegativeFeedback: Boolean,
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
     fun baseScore(track: ScoredTrack): Double =
@@ -684,7 +711,7 @@ private fun rerankDiverse(
     val candidateAlbumIds = IntArray(candidateCount) { -1 }
     val personalizationBonuses =
         DoubleArray(candidateCount) { index ->
-            personalizationPenalty(sorted[index].listeningStats, now)
+            personalizationPenalty(sorted[index].listeningStats, now, useNegativeFeedback)
         }
 
     var artistPosition = 0
@@ -787,7 +814,11 @@ private fun rerankDiverse(
     return selectedTracks
 }
 
-private fun personalizationPenalty(stats: TrackListeningStats?, now: Long): Double {
+private fun personalizationPenalty(
+    stats: TrackListeningStats?,
+    now: Long,
+    useNegativeFeedback: Boolean,
+): Double {
     if (stats == null) return 0.0
     var penalty = 0.0
     if (
@@ -806,7 +837,7 @@ private fun personalizationPenalty(stats: TrackListeningStats?, now: Long): Doub
         if (completion < 0.5) penalty += (0.5 - completion) * COMPLETION_LOW_PENALTY
         else if (completion > 0.8) penalty -= (completion - 0.8) * COMPLETION_HIGH_BONUS
     }
-    if (stats.disliked) penalty += DISLIKE_PENALTY
+    if (useNegativeFeedback && stats.disliked) penalty += DISLIKE_PENALTY
     penalty -= minOf(stats.playCount, 10) * PLAY_COUNT_BONUS
     return penalty
 }

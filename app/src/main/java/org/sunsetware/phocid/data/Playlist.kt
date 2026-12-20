@@ -237,6 +237,8 @@ class PlaylistManager(
                                 metric = key.metric,
                                 history = history,
                                 now = now,
+                                useNegativeFeedback =
+                                    preferences.value.recommendationFeedbackEnabled,
                             )
                     val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
                     updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {

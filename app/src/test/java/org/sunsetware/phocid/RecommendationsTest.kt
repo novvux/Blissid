@@ -11,6 +11,7 @@ import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.InvalidTrack
 import org.sunsetware.phocid.data.LibraryIndex
+import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.RecommendationMetric
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
@@ -308,8 +309,40 @@ class RecommendationsTest {
             ListeningHistory()
                 .setDisliked(2L, true)
                 .banArtist("Banned")
-        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+        val result =
+            recommend(
+                seed,
+                index,
+                AnalysisIndex(entries),
+                history = history,
+                useNegativeFeedback = true,
+            )
         assertThat(result.map { it.id }).containsExactly(1L, 4L)
+    }
+
+    @Test
+    fun recommend_negativeFeedbackIgnoredWhenDisabled() {
+        val seed = track(1)
+        val disliked = track(2)
+        val banned = track(3, listOf("Banned"), emptyList())
+        val index = libraryIndex(listOf(seed, disliked, banned))
+        val entries =
+            mapOf(
+                1L to AnalysisEntry(1, 1, features(1.0)),
+                2L to AnalysisEntry(2, 1, features(1.0)),
+                3L to AnalysisEntry(3, 1, features(1.0)),
+            )
+        val history =
+            ListeningHistory()
+                .setDisliked(2L, true)
+                .banArtist("Banned")
+        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+        assertThat(result.map { it.id }).containsExactlyInAnyOrder(1L, 2L, 3L)
+    }
+
+    @Test
+    fun recommendationFeedback_IsOptIn() {
+        assertThat(Preferences().recommendationFeedbackEnabled).isFalse()
     }
 
     @Test

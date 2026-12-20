@@ -878,6 +878,15 @@ private val Recommendations =
                 },
             ),
             Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_feedback] },
+                subtitle = { Strings[R.string.preferences_recommendation_feedback_subtitle] },
+                icon = Icons.Filled.Block,
+                value = { it.recommendationFeedbackEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationFeedbackEnabled = new)
+                },
+            ),
+            Item.Toggle(
                 title = { Strings[R.string.preferences_recommendation_bliss_analysis] },
                 subtitle = { null },
                 icon = Icons.Filled.GraphicEq,

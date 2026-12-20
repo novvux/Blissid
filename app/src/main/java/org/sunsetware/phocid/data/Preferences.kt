@@ -57,6 +57,11 @@ data class Preferences(
     val radioMetric: RecommendationMetric = RecommendationMetric.EUCLIDEAN,
     val radioCount: Int = 100,
     val radioPreferDifferentArtists: Boolean = false,
+    /**
+     * Whether "not interested" tracks and banned artists are excluded from recommendations. Off
+     * by default: a local library usually contains only music the user already likes.
+     */
+    val recommendationFeedbackEnabled: Boolean = false,
     val dailyMixEnabled: Boolean = true,
     val dailyMixRestockToken: Int = 0,
     /** Whether the user has allowed bliss-rs to analyze audio files for recommendations. */

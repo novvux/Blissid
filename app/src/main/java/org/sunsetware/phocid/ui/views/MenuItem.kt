@@ -111,29 +111,34 @@ fun trackMenuItems(
             uiManager.openDialog(TrackDetailsDialog(track))
         }
     val feedback =
-        buildList {
-            val disliked = GlobalData.listeningHistory.value.entries[track.id]?.disliked == true
-            add(
-                MenuItem.Button(
-                    Strings[
-                        if (disliked) R.string.track_remove_not_interested
-                        else R.string.track_not_interested],
-                    Icons.Filled.Block,
-                ) {
-                    GlobalData.listeningHistory.update { it.setDisliked(track.id, !disliked) }
-                    uiManager.toast(Strings[R.string.toast_recommendations_updated])
-                },
-            )
-            track.artists.firstOrNull()?.let { artist ->
+        if (!uiManager.currentPreferences.recommendationFeedbackEnabled) {
+            emptyList()
+        } else {
+            buildList {
+                val disliked =
+                    GlobalData.listeningHistory.value.entries[track.id]?.disliked == true
                 add(
                     MenuItem.Button(
-                        Strings[R.string.track_dont_recommend_artist].icuFormat(artist),
+                        Strings[
+                            if (disliked) R.string.track_remove_not_interested
+                            else R.string.track_not_interested],
                         Icons.Filled.Block,
                     ) {
-                        GlobalData.listeningHistory.update { it.banArtist(artist) }
+                        GlobalData.listeningHistory.update { it.setDisliked(track.id, !disliked) }
                         uiManager.toast(Strings[R.string.toast_recommendations_updated])
                     },
                 )
+                track.artists.firstOrNull()?.let { artist ->
+                    add(
+                        MenuItem.Button(
+                            Strings[R.string.track_dont_recommend_artist].icuFormat(artist),
+                            Icons.Filled.Block,
+                        ) {
+                            GlobalData.listeningHistory.update { it.banArtist(artist) }
+                            uiManager.toast(Strings[R.string.toast_recommendations_updated])
+                        },
+                    )
+                }
             }
         }
     val radio =
@@ -182,6 +187,8 @@ fun trackMenuItems(
                                     metric = preferences.radioMetric,
                                     history = history,
                                     now = System.currentTimeMillis(),
+                                    useNegativeFeedback =
+                                        preferences.recommendationFeedbackEnabled,
                                 )
                             }
                         if (recommendations.isEmpty()) {

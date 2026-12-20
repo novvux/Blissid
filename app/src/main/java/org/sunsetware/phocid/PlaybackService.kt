@@ -311,11 +311,19 @@ class PlaybackService : MediaLibraryService() {
                                 metric = GlobalData.preferences.value.radioMetric,
                                 history = history,
                                 now = System.currentTimeMillis(),
+                                useNegativeFeedback =
+                                    GlobalData.preferences.value
+                                        .recommendationFeedbackEnabled,
                             )
                         }
                         .filter { it.id !in queueIds }
                 // The user may have started something else while this was generated.
-                if (recommendations.isEmpty() || player.playbackState != Player.STATE_ENDED) return@launch
+                if (
+                    recommendations.isEmpty() ||
+                        player.playbackState != Player.STATE_ENDED
+                ) {
+                    return@launch
+                }
                 player.addMediaItems(recommendations.map { it.getMediaItem(null) })
                 player.play()
             } finally {
