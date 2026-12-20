@@ -190,6 +190,21 @@ class AnalysisWorkerPolicyTest {
     }
 
     @Test
+    fun libraryScanActive_limitsAnalysisToSingleWorker() {
+        val state =
+            AnalysisRuntimeState(
+                thermalStatus = PowerManager.THERMAL_STATUS_NONE,
+                thermalHeadroom = 0.2f,
+                batteryTempC = 30f,
+                availableMemBytes = 2L * 1024L * 1024L * 1024L,
+                libraryScanActive = true,
+            )
+        assertThat(chooseAnalysisWorkers(4, state)).isEqualTo(1)
+        assertThat(chooseAnalysisWorkers(4, state.copy(libraryScanActive = false)))
+            .isEqualTo(4)
+    }
+
+    @Test
     fun runtimeState_keepsFullCeilingWhenDeviceIsCoolAndPluggedIn() {
         assertThat(
                 chooseAnalysisWorkers(

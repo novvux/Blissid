@@ -28,6 +28,7 @@ import org.sunsetware.phocid.data.Lyrics
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.ScanCheckpoint
+import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.deleteScanCheckpoint
 import org.sunsetware.phocid.data.loadScanCheckpoint
@@ -84,6 +85,9 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
 
     val listeningHistory
         get() = GlobalData.listeningHistory
+
+    val libraryScanActive
+        get() = GlobalData.libraryScanActive.asStateFlow()
 
     val analysisIndex
         get() = GlobalData.analysisIndex
@@ -162,6 +166,7 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                         val scanForce = scanInputs.forced
                         val oldIndex = scanInputs.oldIndex
                         GlobalData.pendingLibraryScan.set(true)
+                        val currentTracksAtScanStart = unfilteredTrackIndex.value.tracks
 
                         if (scanForce || preferences.value.alwaysRescanMediaStore) {
                             // Try to obtain all external storage paths through hack.
@@ -191,6 +196,14 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                             }
                         }
 
+                        // Tracks from a completed previous index that are not re-extracted are
+                        // available to the analysis worker immediately.
+                        val scanBaseTracks =
+                            if (scanForce) resumeTracks
+                            else currentTracksAtScanStart + resumeTracks
+                        GlobalData.scanTracks.value = scanBaseTracks
+                        GlobalData.libraryScanActive.value = true
+                        GlobalData.scanTick.update { it + 1 }
                         val newTrackIndex =
                             scanTracks(
                                 context,
@@ -203,9 +216,16 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                                 preferences.value.artistMetadataSeparatorExceptions,
                                 preferences.value.genreMetadataSeparators,
                                 preferences.value.genreMetadataSeparatorExceptions,
-                            ) { current, total ->
-                                _libraryScanProgress.update { current to total }
-                            }
+                                onProgressReport = { current, total ->
+                                    _libraryScanProgress.update { current to total }
+                                },
+                                onTracksScanned = { tracks ->
+                                    GlobalData.scanTracks.update {
+                                        it + tracks.associateBy(Track::id)
+                                    }
+                                    GlobalData.scanTick.update { it + 1 }
+                                },
+                            )
                         if (newTrackIndex != null) {
                             // Persist the completed index before dropping the checkpoint, so that
                             // the results survive a process death in between the two operations.
@@ -231,6 +251,11 @@ class MainViewModel(private val application: Application) : AndroidViewModel(app
                         playlistManager.syncPlaylists()
                     } finally {
                         scanMutex.unlock()
+                        // The completed index (or the previously saved one if the scan aborted)
+                        // supersedes the incremental scan snapshot.
+                        GlobalData.scanTracks.value = emptyMap()
+                        GlobalData.libraryScanActive.value = false
+                        GlobalData.scanTick.update { it + 1 }
                         _libraryScanState.update { null }
                     }
                 } else {

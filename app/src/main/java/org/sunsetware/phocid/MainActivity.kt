@@ -225,6 +225,8 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                         .collect()
                 }
 
+                val libraryScanActive by
+                    viewModel.libraryScanActive.collectAsStateWithLifecycle()
                 var blissPromptPending by remember { mutableStateOf(false) }
 
                 // Basic track indexing is automatic so the library is available without asking.
@@ -256,6 +258,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                 LaunchedEffect(
                     lifecycleState,
                     permissionGranted,
+                    libraryScanActive,
                     preferences.libraryScanCompleted,
                     preferences.blissAnalysisPromptShown,
                     preferences.blissAnalysisEnabled,
@@ -264,7 +267,7 @@ class MainActivity : ComponentActivity(), IntentLauncher {
                         lifecycleState == Lifecycle.State.RESUMED &&
                             permissionGranted &&
                             viewModel.initialized.value &&
-                            viewModel.hasLibraryBeenScanned() &&
+                            (viewModel.hasLibraryBeenScanned() || libraryScanActive) &&
                             !preferences.blissAnalysisEnabled &&
                             !preferences.blissAnalysisPromptShown
                     ) {

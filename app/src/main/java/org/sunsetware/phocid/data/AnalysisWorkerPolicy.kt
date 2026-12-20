@@ -31,6 +31,8 @@ internal data class AnalysisRuntimeState(
     val batteryTempC: Float? = null,
     val availableMemBytes: Long = Long.MAX_VALUE,
     val lowMemory: Boolean = false,
+    /** True while the library metadata scan is running concurrently. */
+    val libraryScanActive: Boolean = false,
 )
 
 internal fun detectAnalysisDeviceProfile(context: Context): AnalysisDeviceProfile {
@@ -209,6 +211,10 @@ internal fun chooseAnalysisWorkers(
     if (batteryTemp != null) {
         workers = min(workers, batteryTempCap(maxWorkers, batteryTemp))
     }
+
+    // While the metadata scan is running, analysis is a guest: keep a single worker so decoding
+    // (which itself fans out into feature threads) does not starve the scan or the UI.
+    if (state.libraryScanActive) workers = min(workers, 1)
 
     return workers.coerceIn(1, maxWorkers)
 }

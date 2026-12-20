@@ -27,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,6 +54,7 @@ private const val ANALYSIS_PROGRESS_UPDATE_INTERVAL = 8
 private const val MAX_PLATFORM_DECODE_FAILURES = 1
 private const val ANALYSIS_CHUNK_TRACKS_PER_WORKER = 8
 private const val ANALYSIS_MIN_CHUNK_SIZE = 8
+private const val SCAN_ANALYSIS_POLL_INTERVAL_MS = 250L
 @Volatile private var platformDecodeDisabled = false
 
 class AnalysisManager(context: Context, private val coroutineScope: CoroutineScope) :
@@ -143,7 +145,8 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                     GlobalData.preferences,
                     GlobalData.playerTransientState,
                     gateTriggers,
-                ) { _, _, _, _ ->
+                    GlobalData.scanTick,
+                ) { _, _, _, _, _ ->
                     canAnalyzeNow()
                 }
                 .onEach { allowed -> if (allowed) requestAnalyze() else cancelAnalysis() }
@@ -215,6 +218,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
             batteryTempC = batteryTempC,
             availableMemBytes = memoryInfo.availMem,
             lowMemory = memoryInfo.lowMemory,
+            libraryScanActive = GlobalData.libraryScanActive.value,
         )
     }
 
@@ -288,19 +292,35 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                     while (currentCoroutineContext().isActive) {
                         if (!canAnalyzeNow()) break
 
-                        val trackIndex = GlobalData.unfilteredTrackIndex.value
+                        // While a metadata scan is running, use its incrementally published
+                        // snapshot (it already contains the tracks reused from the previous
+                        // index) so analysis can start before the scan finishes.
+                        val scanActive = GlobalData.libraryScanActive.value
+                        val candidateTracks =
+                            if (scanActive) GlobalData.scanTracks.value
+                            else GlobalData.unfilteredTrackIndex.value.tracks
                         val known = GlobalData.analysisIndex.value.entries
                         val pending =
-                            trackIndex.tracks.values.filter {
+                            candidateTracks.values.filter {
                                 val entry = known[it.id]
                                 entry == null ||
                                     entry.version != it.version ||
                                     (entry.features == null && !entry.failed)
                             }
-                        if (pending.isEmpty()) break
+                        if (pending.isEmpty()) {
+                            if (scanActive) {
+                                // Nothing to analyze right now; wait for the scan to publish more
+                                // tracks or finish.
+                                _progress.update { null }
+                                delay(SCAN_ANALYSIS_POLL_INTERVAL_MS)
+                                continue
+                            }
+                            break
+                        }
 
                         val processed = AtomicInteger(0)
-                        _progress.update { 0 to pending.size }
+                        val alreadyDone = candidateTracks.size - pending.size
+                        _progress.update { alreadyDone to candidateTracks.size }
                         val cacheDir = File(context.cacheDir, "analysis").apply { mkdirs() }
                         val pendingResults = HashMap<Long, AnalysisEntry>()
                         val resultsLock = Any()
@@ -556,7 +576,8 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                             0 || count == pending.size
                                                     ) {
                                                         _progress.update {
-                                                            count to (it?.second ?: pending.size)
+                                                            (alreadyDone + count) to
+                                                                candidateTracks.size
                                                         }
                                                     }
                                                 }
@@ -569,16 +590,14 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                         } finally {
                             flushResults()
                             journalWriter?.close()
-                            if (passCompleted) {
-                                // All pending entries are now persisted; fold the journal into the
-                                // snapshot and clear it so the next launch reads a compact file.
-                                withContext(Dispatchers.IO) {
-                                    compactAnalysisIndex(
-                                        context,
-                                        GlobalData.analysisIndex.value,
-                                    )
-                                }
-                            }
+                        }
+                        if (!passCompleted) break
+                    }
+                    if (currentCoroutineContext().isActive && !GlobalData.libraryScanActive.value) {
+                        // All pending entries are now persisted; fold the journal into the
+                        // snapshot and clear it so the next launch reads a compact file.
+                        withContext(Dispatchers.IO) {
+                            compactAnalysisIndex(context, GlobalData.analysisIndex.value)
                         }
                     }
                 } finally {

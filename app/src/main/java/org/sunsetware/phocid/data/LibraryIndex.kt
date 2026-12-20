@@ -1431,6 +1431,7 @@ suspend fun scanTracks(
     genreSeparators: List<String>,
     genreSeparatorExceptions: List<String>,
     onProgressReport: (Int, Int) -> Unit,
+    onTracksScanned: (List<Track>) -> Unit = {},
 ): UnfilteredTrackIndex? {
     if (
         ContextCompat.checkSelfPermission(context, READ_PERMISSION) ==
@@ -1520,6 +1521,7 @@ suspend fun scanTracks(
         val progressTotal = crudeTracks.size
 
         val scanCache = ScanCache()
+        val publishedTracks = ConcurrentLinkedQueue<Track>()
 
         coroutineScope {
             val jobs =
@@ -1545,6 +1547,7 @@ suspend fun scanTracks(
                                     )
                                 tracks += track
                                 if (writer != null) pendingCheckpointTracks += track
+                                publishedTracks += track
                             } catch (ex: Exception) {
                                 Log.e("Phocid", "Error scanning track ${crudeTrack.path}", ex)
                             }
@@ -1559,10 +1562,22 @@ suspend fun scanTracks(
                     if (now - lastCheckpointTime >= SCAN_CHECKPOINT_INTERVAL_MS) {
                         lastCheckpointTime = now
                         flushCheckpoint()
+                        val batch = mutableListOf<Track>()
+                        while (true) {
+                            val track = publishedTracks.poll() ?: break
+                            batch += track
+                        }
+                        if (batch.isNotEmpty()) onTracksScanned(batch)
                     }
                     delay(100.milliseconds)
                 }
                 onProgressReport(progressTotal, progressTotal)
+                val batch = mutableListOf<Track>()
+                while (true) {
+                    val track = publishedTracks.poll() ?: break
+                    batch += track
+                }
+                if (batch.isNotEmpty()) onTracksScanned(batch)
             }
         }
 
