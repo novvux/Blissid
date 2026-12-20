@@ -93,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
     @Volatile private var playOnOutputDeviceConnection = false
     @Volatile private var audioOffloading = true
     private val offloadFallback = AudioOffloadFallback.processWide
+    private var appliedOffloadPreferences: AudioOffloadPreferences? = null
     @Volatile private var offloadedPlaybackActive = false
     @Volatile private var offloadRecoveryAttempted = false
     @Volatile private var lastIndex = null as Int?
@@ -747,28 +748,30 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun Player.updateAudioOffloading(audioOffloading: Boolean) {
+        val offloadPreferences =
+            if (audioOffloading && !offloadFallback.isDisabled) {
+                AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
+                    // Offload trades gapless transitions for battery savings on devices that
+                    // support the format but not gapless offload.
+                    .setIsGaplessSupportRequired(false)
+                    .setIsSpeedChangeSupportRequired(
+                        playbackParameters.speed != 1f || playbackParameters.pitch != 1f,
+                    )
+                    .build()
+            } else {
+                AudioOffloadPreferences.Builder()
+                    .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+                    .build()
+            }
+        // Setting track selection parameters can trigger track reselection. The preference
+        // collector and playback-parameter changes often produce the same values.
+        if (offloadPreferences == appliedOffloadPreferences) return
+        appliedOffloadPreferences = offloadPreferences
         trackSelectionParameters =
             trackSelectionParameters
                 .buildUpon()
-                .setAudioOffloadPreferences(
-                    if (audioOffloading && !offloadFallback.isDisabled) {
-                        AudioOffloadPreferences.Builder()
-                            .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
-                            // Offload trades gapless transitions for battery savings on devices
-                            // that support the format but not gapless offload.
-                            .setIsGaplessSupportRequired(false)
-                            .setIsSpeedChangeSupportRequired(
-                                playbackParameters.speed != 1f || playbackParameters.pitch != 1f,
-                            )
-                            .build()
-                    } else {
-                        AudioOffloadPreferences.Builder()
-                            .setAudioOffloadMode(
-                                AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED,
-                            )
-                            .build()
-                    },
-                )
+                .setAudioOffloadPreferences(offloadPreferences)
                 .build()
     }
 
