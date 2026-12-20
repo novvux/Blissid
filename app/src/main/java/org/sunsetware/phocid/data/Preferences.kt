@@ -88,10 +88,11 @@ data class Preferences(
     val defaultShuffleModeList: DefaultShuffleMode = DefaultShuffleMode.KEEP_CURRENT,
     val previousButtonRestartsCurrentTrack: PreviousButtonRestartsCurrentTrack =
         PreviousButtonRestartsCurrentTrack.AFTER_3_SECONDS,
-    // Offload is opt-in because some device HALs advertise Opus offload but fail at runtime
-    // (AudioTrack write error), which makes media3 retry forever. The new serialized key resets
-    // the value once for installs that picked up the broken default.
-    @SerialName("audioOffloadingV3") val audioOffloading: Boolean = false,
+    // Some device HALs advertise Opus offload but fail at runtime (AudioTrack write error),
+    // which used to make media3 retry forever. Playback now detects those failures and falls
+    // back to PCM for the rest of the session, so offload can be on by default. The V3 key
+    // resets the value once for installs that picked up older broken defaults.
+    @SerialName("audioOffloadingV3") val audioOffloading: Boolean = true,
     // Indexing
     val advancedMetadataExtraction: Boolean = false,
     val disableArtworkColorExtraction: Boolean = false,

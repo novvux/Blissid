@@ -4,10 +4,17 @@ import android.content.Context
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
+import androidx.media3.exoplayer.audio.DefaultAudioOffloadSupportProvider
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import org.sunsetware.phocid.data.getUnshuffledIndex
 import org.sunsetware.phocid.data.setUnshuffledIndex
 import org.sunsetware.phocid.utils.Random
@@ -26,7 +33,7 @@ class CustomizedPlayer(val inner: ExoPlayer) : ForwardingPlayer(inner) {
                         "Audio offload ${if (isOffloaded) "engaged" else "not active"}",
                     )
                 }
-            }
+            },
         )
     }
 
@@ -130,8 +137,51 @@ class CustomizedPlayer(val inner: ExoPlayer) : ForwardingPlayer(inner) {
 }
 
 @UnstableApi
-fun CustomizedPlayer(context: Context, maxSeekToPreviousPositionMs: Long): CustomizedPlayer {
+fun CustomizedPlayer(
+    context: Context,
+    maxSeekToPreviousPositionMs: Long,
+    offloadFallback: AudioOffloadFallback,
+): CustomizedPlayer {
+    val renderersFactory =
+        object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParameters: Boolean,
+            ): AudioSink {
+                val offloadSupportProvider = DefaultAudioOffloadSupportProvider(context)
+                val audioOutputProvider =
+                    AudioTrackAudioOutputProvider.Builder(context)
+                        // Refuse offload synchronously after a HAL failure. Track selection
+                        // parameters are applied asynchronously, so this stops the renderer
+                        // retry loop on the very next audio sink configuration.
+                        .setAudioOffloadSupportProvider(
+                            object : DefaultAudioSink.AudioOffloadSupportProvider {
+                                override fun getAudioOffloadSupport(
+                                    format: Format,
+                                    audioAttributes: AudioAttributes,
+                                ): AudioOffloadSupport {
+                                    if (offloadFallback.isDisabled) {
+                                        return AudioOffloadSupport.DEFAULT_UNSUPPORTED
+                                    }
+                                    return offloadSupportProvider.getAudioOffloadSupport(
+                                        format,
+                                        audioAttributes,
+                                    )
+                                }
+                            },
+                        )
+                        .build()
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParameters)
+                    .setAudioOutputProvider(audioOutputProvider)
+                    .build()
+            }
+        }
+
     return ExoPlayer.Builder(context)
+        .setRenderersFactory(renderersFactory)
         .setMaxSeekToPreviousPositionMs(maxSeekToPreviousPositionMs)
         .setAudioAttributes(
             AudioAttributes.Builder()
@@ -143,5 +193,10 @@ fun CustomizedPlayer(context: Context, maxSeekToPreviousPositionMs: Long): Custo
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build()
+        .apply {
+            // Buffer the next queue item in advance so track transitions don't stall. Bounded
+            // so preloading can't hold a large part of the queue in memory.
+            setPreloadConfiguration(ExoPlayer.PreloadConfiguration(15_000_000L))
+        }
         .let { CustomizedPlayer(it) }
 }

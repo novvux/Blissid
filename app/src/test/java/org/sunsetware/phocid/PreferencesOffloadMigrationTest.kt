@@ -8,52 +8,47 @@ import org.junit.Test
 import org.sunsetware.phocid.data.Preferences
 
 class PreferencesOffloadMigrationTest {
-    @Serializable private data class LegacyPreferences(val audioOffloading: Boolean = false)
+    private val cbor = Cbor { ignoreUnknownKeys = true }
+
+    @Serializable private data class LegacyPreferences(val audioOffloading: Boolean = true)
 
     @Serializable
-    private data class BrokenDefaultPreferences(
-        @SerialName("audioOffloadingV2") val audioOffloading: Boolean = true
+    private data class LegacyV2Preferences(
+        @SerialName("audioOffloadingV2") val audioOffloading: Boolean = true,
     )
 
+    private fun decode(bytes: ByteArray): Preferences =
+        cbor.decodeFromByteArray(Preferences.serializer(), bytes)
+
     @Test
-    fun offloadIsOptInByDefault() {
-        assertThat(Preferences().audioOffloading).isFalse()
+    fun offloadIsEnabledByDefault() {
+        assertThat(Preferences().audioOffloading).isTrue()
     }
 
     @Test
-    fun oldEnabledOffloadIsResetToDisabled() {
-        val old =
-            Cbor.encodeToByteArray(LegacyPreferences.serializer(), LegacyPreferences(true))
-        val loaded =
-            Cbor { ignoreUnknownKeys = true }
-                .decodeFromByteArray(Preferences.serializer(), old)
-        assertThat(loaded.audioOffloading).isFalse()
+    fun legacyOptInKeyIsIgnored() {
+        // Non-default so it is actually written: the old key must not override the new default.
+        val old = Cbor.encodeToByteArray(LegacyPreferences.serializer(), LegacyPreferences(false))
+        assertThat(decode(old).audioOffloading).isTrue()
     }
 
     @Test
-    fun brokenDefaultOffloadIsResetToDisabled() {
+    fun legacyV2KeyIsIgnored() {
         val broken =
             Cbor.encodeToByteArray(
-                BrokenDefaultPreferences.serializer(),
-                BrokenDefaultPreferences(true),
+                LegacyV2Preferences.serializer(),
+                LegacyV2Preferences(false),
             )
-        val loaded =
-            Cbor { ignoreUnknownKeys = true }
-                .decodeFromByteArray(Preferences.serializer(), broken)
-        assertThat(loaded.audioOffloading).isFalse()
+        assertThat(decode(broken).audioOffloading).isTrue()
     }
 
     @Test
-    fun explicitOptInSurvivesNewEncoding() {
-        val enabled =
-            Cbor { ignoreUnknownKeys = true }
-                .decodeFromByteArray(
-                    Preferences.serializer(),
-                    Cbor.encodeToByteArray(
-                        Preferences.serializer(),
-                        Preferences(audioOffloading = true),
-                    ),
-                )
-        assertThat(enabled.audioOffloading).isTrue()
+    fun explicitOptOutSurvivesNewEncoding() {
+        val disabled =
+            Cbor.encodeToByteArray(
+                Preferences.serializer(),
+                Preferences(audioOffloading = false),
+            )
+        assertThat(decode(disabled).audioOffloading).isFalse()
     }
 }

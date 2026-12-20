@@ -17,10 +17,13 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioOffloadSupportProvider
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -60,6 +63,8 @@ import org.sunsetware.phocid.data.transformMediaSessionCallbackItems
 import org.sunsetware.phocid.data.transformOnAddTracks
 import org.sunsetware.phocid.data.transformOnSetTracks
 import org.sunsetware.phocid.globals.GlobalData
+import org.sunsetware.phocid.service.AudioOffloadErrors
+import org.sunsetware.phocid.service.AudioOffloadFallback
 import org.sunsetware.phocid.service.CustomizedBitmapLoader
 import org.sunsetware.phocid.service.CustomizedPlayer
 import org.sunsetware.phocid.utils.Random
@@ -76,6 +81,9 @@ class PlaybackService : MediaLibraryService() {
     @Volatile private var timerFinishLastTrack = true
     @Volatile private var playOnOutputDeviceConnection = false
     @Volatile private var audioOffloading = true
+    private val offloadFallback = AudioOffloadFallback.processWide
+    @Volatile private var offloadedPlaybackActive = false
+    @Volatile private var offloadRecoveryAttempted = false
     @Volatile private var lastIndex = null as Int?
     private var listeningTrackId: Long? = null
     private var listeningTrackStartedAt = 0L
@@ -94,6 +102,7 @@ class PlaybackService : MediaLibraryService() {
                 this,
                 GlobalData.preferences.value.previousButtonRestartsCurrentTrack
                     .maxSeekToPreviousPositionMs,
+                offloadFallback,
             )
 
         // Apply the offload preference before playback starts. media3 falls back to PCM decoding
@@ -110,6 +119,7 @@ class PlaybackService : MediaLibraryService() {
             },
         )
         player.addListener(createListener(player))
+        player.inner.addAnalyticsListener(createAnalyticsListener(player))
 
         // Register listener for auto playback on device connection.
         // Must register before restoring the state, or it'll unexpectedly start playback
@@ -317,6 +327,27 @@ class PlaybackService : MediaLibraryService() {
                 player.updateAudioOffloading(audioOffloading)
             }
 
+            override fun onPlayerError(error: PlaybackException) {
+                if (!AudioOffloadErrors.isOffloadErrorCode(error.errorCode)) return
+
+                val mediaItemIndex = player.currentMediaItemIndex
+                val position = player.currentPosition
+                val playWhenReady = player.playWhenReady
+                disableOffloadAfterFailure(player, error, error.errorCode)
+
+                // A fatal offload error stops the player. Retry the same item from the same
+                // position, now on the PCM path. Only once, so a persistent non-offload error
+                // can't turn this into a retry loop of our own. Posted to leave the error
+                // dispatch before mutating the player.
+                if (offloadRecoveryAttempted) return
+                offloadRecoveryAttempted = true
+                mainHandler.post {
+                    player.prepare()
+                    player.seekTo(mediaItemIndex, position)
+                    player.playWhenReady = playWhenReady
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (
                     player.currentMediaItemIndex == 0 &&
@@ -333,6 +364,43 @@ class PlaybackService : MediaLibraryService() {
                 }
                 lastIndex = player.currentMediaItemIndex
                 updateListeningSession(player)
+            }
+        }
+    }
+
+    private fun createAnalyticsListener(player: CustomizedPlayer): AnalyticsListener {
+        return object : AnalyticsListener {
+            override fun onAudioTrackInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                audioTrackConfig: AudioSink.AudioTrackConfig,
+            ) {
+                offloadedPlaybackActive = audioTrackConfig.offload
+            }
+
+            override fun onAudioTrackReleased(
+                eventTime: AnalyticsListener.EventTime,
+                audioTrackConfig: AudioSink.AudioTrackConfig,
+            ) {
+                if (audioTrackConfig.offload) offloadedPlaybackActive = false
+            }
+
+            override fun onAudioSinkError(
+                eventTime: AnalyticsListener.EventTime,
+                audioSinkError: Exception,
+            ) {
+                if (
+                    !audioOffloading ||
+                        offloadFallback.isDisabled ||
+                        !AudioOffloadErrors.isOffloadAudioSinkError(
+                            audioSinkError,
+                            offloadedPlaybackActive,
+                        )
+                ) {
+                    return
+                }
+                // This fires before media3 retries the failed renderer, so disabling offload
+                // here is what breaks the infinite recovery loop on broken HALs.
+                disableOffloadAfterFailure(player, audioSinkError)
             }
         }
     }
@@ -640,12 +708,27 @@ class PlaybackService : MediaLibraryService() {
         sessionExtras = bundle
     }
 
+    private fun disableOffloadAfterFailure(
+        player: CustomizedPlayer,
+        cause: Throwable,
+        errorCode: Int? = null,
+    ) {
+        val firstFailure = offloadFallback.onFailure()
+        Log.w(
+            "Phocid",
+            "Audio offload failed (code=$errorCode, offloaded=$offloadedPlaybackActive, " +
+                "failures=${offloadFallback.failureCount}); falling back to PCM for this process",
+            cause,
+        )
+        if (firstFailure) player.updateAudioOffloading(audioOffloading)
+    }
+
     private fun Player.updateAudioOffloading(audioOffloading: Boolean) {
         trackSelectionParameters =
             trackSelectionParameters
                 .buildUpon()
                 .setAudioOffloadPreferences(
-                    if (audioOffloading) {
+                    if (audioOffloading && !offloadFallback.isDisabled) {
                         AudioOffloadPreferences.Builder()
                             .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
                             // Offload trades gapless transitions for battery savings on devices
