@@ -49,6 +49,33 @@ import org.sunsetware.phocid.utils.combine
 import org.sunsetware.phocid.utils.icuFormat
 import org.sunsetware.phocid.utils.map
 
+/**
+ * The subset of preferences that affects [LibraryIndex]. Equality is based on the raw values,
+ * because the derived collator and compiled regexes compare by identity and would otherwise make
+ * every preference change rebuild the whole index.
+ */
+private class LibraryFilterOptions(val preferences: Preferences) {
+    val collator = preferences.sortCollator
+    val blacklist = preferences.blacklistRegexes
+    val whitelist = preferences.whitelistRegexes
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LibraryFilterOptions) return false
+        return preferences.sortingLocaleLanguageTag ==
+            other.preferences.sortingLocaleLanguageTag &&
+            preferences.blacklist == other.preferences.blacklist &&
+            preferences.whitelist == other.preferences.whitelist
+    }
+
+    override fun hashCode(): Int {
+        var result = preferences.sortingLocaleLanguageTag?.hashCode() ?: 0
+        result = 31 * result + preferences.blacklist.hashCode()
+        result = 31 * result + preferences.whitelist.hashCode()
+        return result
+    }
+}
+
 class MainApplication : Application(), SingletonImageLoader.Factory {
     private val mainScope = MainScope()
     private val defaultScope = CoroutineScope(mainScope.coroutineContext + Dispatchers.Default)
@@ -173,15 +200,14 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
                 libraryIndex =
                     unfilteredTrackIndex.combine(
                         defaultScope,
-                        preferences.map(defaultScope) {
-                            object {
-                                val collator = it.sortCollator
-                                val blacklist = it.blacklistRegexes
-                                val whitelist = it.whitelistRegexes
-                            }
-                        },
-                    ) { trackIndex, tuple ->
-                        LibraryIndex(trackIndex, tuple.collator, tuple.blacklist, tuple.whitelist)
+                        preferences.map(defaultScope) { LibraryFilterOptions(it) },
+                    ) { trackIndex, options ->
+                        LibraryIndex(
+                            trackIndex,
+                            options.collator,
+                            options.blacklist,
+                            options.whitelist,
+                        )
                     }
 
                 analysisManager = AnalysisManager(context, defaultScope)
