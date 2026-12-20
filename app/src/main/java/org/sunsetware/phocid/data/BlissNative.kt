@@ -14,6 +14,14 @@ object BlissNative {
 
     @JvmStatic external fun analyzeAudioFile(path: String, isOpus: Boolean): FloatArray?
 
+    @JvmStatic
+    external fun analyzeAudioFileWindows(
+        path: String,
+        isOpus: Boolean,
+        startMs: LongArray,
+        durationMs: LongArray,
+    ): FloatArray?
+
     init {
         var success = false
         try {
@@ -43,6 +51,29 @@ object BlissNative {
         if (!loaded) return null
         return try {
             analyzeAudioFile(path, isOpus)
+        } catch (ex: Throwable) {
+            Log.e("Phocid", "Can't analyze audio file $path", ex)
+            null
+        }
+    }
+
+    /**
+     * Decodes only the given [windows] (start offset and length in milliseconds) of the file at
+     * [path] and returns the bliss feature vector for the sampled audio, or `null`.
+     */
+    fun analyzeAudioFileOrNull(
+        path: String,
+        isOpus: Boolean,
+        windows: List<AnalysisWindow>,
+    ): FloatArray? {
+        if (!loaded || windows.isEmpty()) return null
+        return try {
+            analyzeAudioFileWindows(
+                path,
+                isOpus,
+                LongArray(windows.size) { windows[it].startMs },
+                LongArray(windows.size) { windows[it].durationMs },
+            )
         } catch (ex: Throwable) {
             Log.e("Phocid", "Can't analyze audio file $path", ex)
             null

@@ -50,7 +50,6 @@ import org.sunsetware.phocid.utils.icuFormat
 
 private const val ANALYSIS_BATCH_SIZE = 128
 private const val ANALYSIS_PROGRESS_UPDATE_INTERVAL = 8
-private const val ANALYSIS_CAP_SECONDS = 90
 private const val MAX_PLATFORM_DECODE_FAILURES = 1
 private const val ANALYSIS_CHUNK_TRACKS_PER_WORKER = 8
 private const val ANALYSIS_MIN_CHUNK_SIZE = 8
@@ -77,6 +76,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
     private val powerManager = context.getSystemService(PowerManager::class.java)
     private val deviceProfile = detectAnalysisDeviceProfile(context)
     private val maxAnalysisWorkers = computeAnalysisMaxWorkers(deviceProfile)
+    private val samplingPolicy = computeAnalysisSamplingPolicy(deviceProfile)
     private val analysisDispatcher =
         Executors.newFixedThreadPool(maxAnalysisWorkers) { runnable ->
                 Thread(runnable, "bliss-analysis").apply {
@@ -113,7 +113,8 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                     "equivalentCores=${"%.2f".format(deviceProfile.equivalentCores)} " +
                     "peakFreqKHz=${deviceProfile.peakFreqKHz} " +
                     "ramMb=${deviceProfile.totalMemBytes / (1024L * 1024L)} " +
-                    "lowRam=${deviceProfile.isLowRamDevice}",
+                    "lowRam=${deviceProfile.isLowRamDevice} " +
+                    "moments=${samplingPolicy.momentCount}x${samplingPolicy.momentDurationMs}ms",
             )
         }
         // Merge/compact a journal left by an interrupted run in the background. The analysis
@@ -380,6 +381,11 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                     val index = nextTrack.getAndIncrement()
                                                     if (index >= chunk.size) break
                                                     val track = chunk[index]
+                                                    val windows =
+                                                        planAnalysisWindows(
+                                                            track.duration,
+                                                            samplingPolicy,
+                                                        )
                                                     val start = System.nanoTime()
                                                     var resolveMs = 0L
                                                     var analysisMs = 0L
@@ -455,7 +461,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                                                                     resolved
                                                                                                         .file
                                                                                                         .absolutePath,
-                                                                                                    ANALYSIS_CAP_SECONDS,
+                                                                                                    windows,
                                                                                                 )
                                                                                         }
                                                                                         .getOrNull()
@@ -506,6 +512,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                                                 resolved.file
                                                                                     .absolutePath,
                                                                                 isOpus,
+                                                                                windows,
                                                                             )
                                                                     analysisMs =
                                                                         (System.nanoTime() -
@@ -540,7 +547,7 @@ class AnalysisManager(context: Context, private val coroutineScope: CoroutineSco
                                                     if (BuildConfig.DEBUG) {
                                                         Log.d(
                                                             "Phocid",
-                                                            "track ${track.id} total=${totalMs} resolve=${resolveMs} analysis=${analysisMs} method=$method result=${features?.size ?: "null"}${if (failed) " err=${error ?: "null"}" else ""}",
+                                                            "track ${track.id} total=${totalMs} resolve=${resolveMs} analysis=${analysisMs} method=$method windows=${windows.size} result=${features?.size ?: "null"}${if (failed) " err=${error ?: "null"}" else ""}",
                                                         )
                                                     }
                                                     val count = processed.incrementAndGet()

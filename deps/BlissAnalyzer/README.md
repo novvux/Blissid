@@ -24,9 +24,11 @@ Optionally, build through Gradle with the `withRust` property:
 
 ## API
 
-Exactly one export is provided:
+The JNI bridge exposes:
 
-- `org.sunsetware.phocid.data.BlissNative.analyze(path)`: returns the 20-feature `float[]` analysis of the audio file at `path`, or `null` if the file can't be decoded.
+- `org.sunsetware.phocid.data.BlissNative.analyzeAudioFileWindows(path, isOpus, startMs, durationMs)`: decodes only the requested `(startMs, durationMs)` windows of the audio file (seeking when the container supports it) and returns its 23-feature `float[]` analysis, or `null` if the file can't be decoded.
+- `org.sunsetware.phocid.data.BlissNative.analyzeAudioFile(path, isOpus)`: legacy single-window helper that analyzes the opening 30 seconds.
+- `org.sunsetware.phocid.data.BlissNative.analyzeSamples(samples, sampleRate)`: analyzes already-decoded mono samples.
 
 ## License
 
