@@ -819,6 +819,8 @@ data class PlaylistCollectionViewInfo(val key: UUID, val playlist: RealizedPlayl
             playlist.displayName,
             viewModel.application.applicationContext,
             viewModel.uiManager,
+            viewModel.playerManager,
+            playlist.validTracks,
         )
     }
 }

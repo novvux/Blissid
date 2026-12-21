@@ -583,6 +583,8 @@ class LibraryScreenHomeViewState(
                             playlist.displayName,
                             it.application.applicationContext,
                             it.uiManager,
+                            it.playerManager,
+                            playlist.validTracks,
                         )
                 },
                 multiSelectMenuItems = { others, viewModel, continuation ->

@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.random.Random
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.UiManager
 import org.sunsetware.phocid.data.PlayerManager
@@ -35,6 +36,7 @@ import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.albumKey
 import org.sunsetware.phocid.data.playlistShortcut
 import org.sunsetware.phocid.data.recommend
+import org.sunsetware.phocid.data.recommendFromSeeds
 import org.sunsetware.phocid.data.recommendationOptions
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
@@ -48,6 +50,8 @@ import org.sunsetware.phocid.ui.views.playlist.PlaylistIoScreen
 import org.sunsetware.phocid.ui.views.playlist.RemoveFromPlaylistDialog
 import org.sunsetware.phocid.ui.views.playlist.RenamePlaylistDialog
 import org.sunsetware.phocid.utils.icuFormat
+
+private const val PLAYLIST_RADIO_SEED_LIMIT = 10
 
 @Immutable
 sealed class MenuItem {
@@ -309,12 +313,52 @@ fun playlistCollectionMenuItems(
     name: String,
     context: Context,
     uiManager: UiManager,
+    playerManager: PlayerManager,
+    tracks: List<Track>,
 ): List<MenuItem> {
-    return listOf(
-        MenuItem.Button(Strings[R.string.playlist_edit], Icons.Filled.Edit) {
-            uiManager.openTopLevelScreen(PlaylistEditScreen(key))
-        },
-    ) +
+    val radio =
+        if (uiManager.currentPreferences.blissAnalysisEnabled && tracks.isNotEmpty()) {
+            listOf(
+                MenuItem.Button(Strings[R.string.playlist_play_radio], Icons.Filled.Radio) {
+                    uiManager.coroutineScope.launch {
+                        val preferences = uiManager.currentPreferences
+                        val seeds =
+                            tracks
+                                .shuffled(Random(key.hashCode()))
+                                .take(PLAYLIST_RADIO_SEED_LIMIT)
+                        val recommendations =
+                            withContext(Dispatchers.Default) {
+                                recommendFromSeeds(
+                                    seeds,
+                                    uiManager.currentLibraryIndex,
+                                    uiManager.currentAnalysisIndex,
+                                    count = preferences.radioCount,
+                                    metric = preferences.radioMetric,
+                                    history = GlobalData.listeningHistory.value,
+                                    now = System.currentTimeMillis(),
+                                    useNegativeFeedback =
+                                        preferences.recommendationFeedbackEnabled,
+                                    options = preferences.recommendationOptions(),
+                                )
+                            }
+                        val queue = (seeds + recommendations).distinctBy { it.id }
+                        if (queue.isEmpty()) {
+                            uiManager.toast(Strings[R.string.toast_radio_no_recommendations])
+                        } else {
+                            playerManager.setTracks(queue, 0)
+                        }
+                    }
+                }
+            )
+        } else {
+            emptyList()
+        }
+    return radio +
+        listOf(
+            MenuItem.Button(Strings[R.string.playlist_edit], Icons.Filled.Edit) {
+                uiManager.openTopLevelScreen(PlaylistEditScreen(key))
+            },
+        ) +
         playlistCollectionMenuItemsWithoutEdit(key, uiManager) +
         listOf(
             MenuItem.Divider,

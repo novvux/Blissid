@@ -10,5 +10,6 @@ Add russian translation to readme
 Transition to line with synced lyrics
 Start radio from playlist
 (DONE) Restock button on daily playlist
+Чтобы конец предыдущего был похож на начало следующего
 
 *Maybe* Add support for skins
