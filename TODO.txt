@@ -1,6 +1,6 @@
 Add new recommendation algorithms
 Extend statistics screen
-Allow exporting metadata
+(DONE) Allow exporting metadata
 Create companion app
 Update app icon to Walrus or bearded seal
 Publish to fdroid https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/
@@ -8,3 +8,6 @@ Build data with GPU/NPU (something that will make scanning faster)
 Move and test disabling recommendations
 Add russian translation to readme
 Transition to line with synced lyrics
+Start radio from playlist
+
+*Maybe* Add support for skins

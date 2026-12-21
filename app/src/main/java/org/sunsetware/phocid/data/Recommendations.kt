@@ -4,29 +4,55 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 import org.sunsetware.phocid.R
 
 val NORMALIZATION_MIN_TRACKS = 10
 
-enum class RecommendationMetric(val stringId: Int) {
-    /** A: Plain Euclidean distance on the normalized feature vector. */
-    EUCLIDEAN(R.string.recommendation_metric_euclidean),
-    /** A': Cosine distance on the normalized feature vector. */
-    COSINE(R.string.recommendation_metric_cosine),
+enum class RecommendationMetric(val stringId: Int, val descriptionId: Int) {
+    /**
+     * A: Plain Euclidean distance on the normalized feature vector. Simple, fast and predictable,
+     * but it treats every feature dimension as equally important.
+     */
+    EUCLIDEAN(
+        R.string.recommendation_metric_euclidean,
+        R.string.recommendation_metric_euclidean_description,
+    ),
+    /**
+     * A': Cosine distance on the normalized feature vector. Compares the direction of the vector
+     * instead of its magnitude, which ignores overall intensity offsets.
+     */
+    COSINE(
+        R.string.recommendation_metric_cosine,
+        R.string.recommendation_metric_cosine_description,
+    ),
     /**
      * C: PCA via a compact Jacobi eigensolver, then Euclidean distance in the reduced
      * principal-component space. Drops the noisy dimensions of the 23-vector, so two tracks that
      * are close for a good reason stay close instead of being pushed apart by noise.
      */
-    PCA(R.string.recommendation_metric_pca),
+    PCA(R.string.recommendation_metric_pca, R.string.recommendation_metric_pca_description),
     /**
      * G: Genre/artist blend. Starts from the cosine distance and adds a genre term plus an
      * artist-diversity term, so a radio session wanders across artists instead of stacking the same
      * one all the way down.
      */
-    ARTIST_BLEND(R.string.recommendation_metric_artist_blend),
+    ARTIST_BLEND(
+        R.string.recommendation_metric_artist_blend,
+        R.string.recommendation_metric_artist_blend_description,
+    ),
+    /**
+     * M: Mahalanobis distance. The features are whitened by the inverse covariance matrix before
+     * Euclidean distance is measured, so correlated or noisy dimensions stop dominating the result.
+     * Usually the most accurate of the content-based metrics, at a small setup cost.
+     */
+    MAHALANOBIS(
+        R.string.recommendation_metric_mahalanobis,
+        R.string.recommendation_metric_mahalanobis_description,
+    ),
 }
 
 private class RecommendationVector(val values: FloatArray, val normSqrt: Double) {
@@ -121,6 +147,8 @@ fun recommend(
             metric,
             useNegativeFeedback,
         )
+    val totalAttempts = history.entries.values.sumOf { it.playCount + it.skipCount } + 1
+    val transitionScores = randomWalkWithRestart(history, listOf(seed.id))
     val scored = candidates.map { track ->
         val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
         val candidateVector = space.vectorFor(track.id, features)
@@ -129,11 +157,12 @@ fun recommend(
         ScoredTrack(
             track = track,
             distance = trackDistance,
-            transitionScore = transitionAffinity(history, seed.id, track.id),
+            transitionScore = transitionScores[track.id] ?: 0.0,
             learnedScore =
                 rankingWeights?.let {
                     rankScore(it, rankingFeatures(seed, track, trackDistance, stats))
                 } ?: 0.0,
+            explorationScore = ucbExplorationBonus(stats, totalAttempts),
             albumKey = track.albumKey,
             listeningStats = stats,
         )
@@ -190,13 +219,14 @@ fun recommendFromSeeds(
             metric,
             useNegativeFeedback,
         )
+    val totalAttempts = history.entries.values.sumOf { it.playCount + it.skipCount } + 1
+    val transitionScores = randomWalkWithRestart(history, validSeeds.map { it.id })
     val scored = candidates.map { candidate ->
         val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
         val candidateVector = space.vectorFor(candidate.id, features)
         val stats = history.entries[candidate.id]
         var best = Double.MAX_VALUE
         var bestSeed: Track? = null
-        var transition = 0.0
         for (i in validSeeds.indices) {
             val d =
                 distance(
@@ -210,19 +240,18 @@ fun recommendFromSeeds(
                 best = d
                 bestSeed = validSeeds[i]
             }
-            transition =
-                maxOf(transition, transitionAffinity(history, validSeeds[i].id, candidate.id))
         }
         ScoredTrack(
             track = candidate,
             distance = best,
-            transitionScore = transition,
+            transitionScore = transitionScores[candidate.id] ?: 0.0,
             learnedScore =
                 if (rankingWeights != null && bestSeed != null) {
                     rankScore(rankingWeights, rankingFeatures(bestSeed, candidate, best, stats))
                 } else {
                     0.0
                 },
+            explorationScore = ucbExplorationBonus(stats, totalAttempts),
             albumKey = candidate.albumKey,
             listeningStats = stats,
         )
@@ -237,29 +266,194 @@ fun recommendFromSeeds(
     )
 }
 
+// --- Mood clustering and Daily mix seed selection ---------------------------
+
+/** A Daily mix seed candidate with its sampling weight and optional analysis features. */
+data class SeedCandidate(val track: Track, val weight: Double, val features: List<Float>?)
+
+/**
+ * k-means++ over the candidates' normalized feature vectors, followed by one weighted pick per
+ * cluster. This keeps Daily mix seeds spread across moods instead of possibly drawing four very
+ * similar tracks. Falls back to plain weighted sampling when there are not enough analyzed
+ * candidates.
+ */
+fun selectClusterBalancedSeeds(
+    candidates: List<SeedCandidate>,
+    count: Int,
+    random: Random,
+): List<Track> {
+    if (candidates.isEmpty() || count <= 0) return emptyList()
+    val analyzed = candidates.filter { it.features != null }
+    if (analyzed.size < count || analyzed.size < 2) {
+        return weightedSample(candidates, count, random)
+    }
+    val normalized = normalize(analyzed.map { AnalysisEntry(it.track.id, 0L, it.features) })
+    val points = analyzed.mapNotNull { candidate ->
+        normalized[candidate.track.id]?.let { candidate.track.id to it.toFloatArray() }
+    }
+    if (points.size < count) return weightedSample(candidates, count, random)
+
+    val assignments = kMeansPlusPlus(points, count, random, iterations = 10)
+    val clusters = LinkedHashMap<Int, MutableList<SeedCandidate>>()
+    for (candidate in analyzed) {
+        val cluster = assignments[candidate.track.id] ?: continue
+        clusters.getOrPut(cluster) { mutableListOf() }.add(candidate)
+    }
+
+    val selected = mutableListOf<Track>()
+    val selectedIds = HashSet<Long>()
+    for (cluster in clusters.keys.sorted()) {
+        val pick = weightedSample(clusters.getValue(cluster), 1, random).singleOrNull() ?: continue
+        if (selectedIds.add(pick.id)) selected += pick
+        if (selected.size >= count) break
+    }
+    if (selected.size < count) {
+        selected +=
+            weightedSample(
+                candidates.filter { it.track.id !in selectedIds },
+                count - selected.size,
+                random,
+            )
+    }
+    return selected.take(count)
+}
+
+/** Weighted sampling without replacement, used by the Daily mix seed picker. */
+private fun weightedSample(
+    candidates: List<SeedCandidate>,
+    count: Int,
+    random: Random,
+): List<Track> {
+    val pool = candidates.toMutableList()
+    val result = mutableListOf<Track>()
+    repeat(minOf(count, pool.size)) {
+        val total = pool.sumOf { it.weight }
+        var target = random.nextDouble() * total
+        var selectedIndex = pool.lastIndex
+        for (index in pool.indices) {
+            target -= pool[index].weight
+            if (target <= 0.0) {
+                selectedIndex = index
+                break
+            }
+        }
+        result += pool.removeAt(selectedIndex).track
+    }
+    return result
+}
+
+/**
+ * k-means++ seeding (centroids are chosen with probability proportional to the squared distance
+ * from the nearest existing centroid) followed by Lloyd iterations. Returns track id -> cluster.
+ */
+private fun kMeansPlusPlus(
+    points: List<Pair<Long, FloatArray>>,
+    k: Int,
+    random: Random,
+    iterations: Int,
+): Map<Long, Int> {
+    if (points.isEmpty() || k <= 0) return emptyMap()
+    val centroids = ArrayList<FloatArray>()
+    centroids += points[random.nextInt(points.size)].second.copyOf()
+    val nearestDistances = DoubleArray(points.size) { Double.MAX_VALUE }
+    while (centroids.size < k) {
+        var total = 0.0
+        for (index in points.indices) {
+            val distance = squaredDistance(points[index].second, centroids.last())
+            if (distance < nearestDistances[index]) nearestDistances[index] = distance
+            total += nearestDistances[index]
+        }
+        if (total <= 0.0) {
+            centroids += points[random.nextInt(points.size)].second.copyOf()
+            continue
+        }
+        var target = random.nextDouble() * total
+        var chosen = points.lastIndex
+        for (index in points.indices) {
+            target -= nearestDistances[index]
+            if (target <= 0.0) {
+                chosen = index
+                break
+            }
+        }
+        centroids += points[chosen].second.copyOf()
+    }
+
+    val assignments = IntArray(points.size) { -1 }
+    repeat(iterations) {
+        var changed = false
+        for (index in points.indices) {
+            var best = 0
+            var bestDistance = Double.MAX_VALUE
+            for (cluster in centroids.indices) {
+                val distance = squaredDistance(points[index].second, centroids[cluster])
+                if (distance < bestDistance) {
+                    bestDistance = distance
+                    best = cluster
+                }
+            }
+            if (assignments[index] != best) {
+                assignments[index] = best
+                changed = true
+            }
+        }
+        if (!changed) return@repeat
+        val sums = Array(centroids.size) { DoubleArray(points.first().second.size) }
+        val counts = IntArray(centroids.size)
+        for (index in points.indices) {
+            val cluster = assignments[index]
+            counts[cluster]++
+            for (dimension in points[index].second.indices) {
+                sums[cluster][dimension] += points[index].second[dimension]
+            }
+        }
+        for (cluster in centroids.indices) {
+            if (counts[cluster] == 0) {
+                centroids[cluster] = points[random.nextInt(points.size)].second.copyOf()
+            } else {
+                for (dimension in centroids[cluster].indices) {
+                    centroids[cluster][dimension] =
+                        (sums[cluster][dimension] / counts[cluster]).toFloat()
+                }
+            }
+        }
+    }
+    return points.mapIndexed { index, point -> point.first to assignments[index] }.toMap()
+}
+
+private fun squaredDistance(a: FloatArray, b: FloatArray): Double {
+    var sum = 0.0
+    for (index in 0 until minOf(a.size, b.size)) {
+        val difference = (a[index] - b[index]).toDouble()
+        sum += difference * difference
+    }
+    return sum
+}
+
 // --- Shared scoring --------------------------------------------------------
 
 /**
- * Precomputes everything that only depends on the whole library (normalization and, for the C
- * metric, the PCA projection) so it can be shared between [recommend] and [recommendFromSeeds].
+ * Precomputes everything that only depends on the whole library (normalization and, for the PCA and
+ * Mahalanobis metrics, the corresponding projection) so it can be shared between [recommend] and
+ * [recommendFromSeeds].
  */
 private data class RecommendationSpace(
     private val normalized: Map<Long, RecommendationVector>?,
     private val pcaProjection: Map<Long, RecommendationVector>?,
+    private val mahalanobisWhitened: Map<Long, RecommendationVector>?,
     private val metric: RecommendationMetric,
 ) {
     /**
      * The vector used for distance computation for the track with id [id]: the normalized vector,
-     * or for the C metric its projection onto the principal components, falling back to the raw
-     * features when normalization isn't available.
+     * its PCA projection, or its Mahalanobis-whitened form, falling back to the raw features when
+     * normalization isn't available.
      */
     fun vectorFor(id: Long, rawFeatures: List<Float>): RecommendationVector {
-        if (metric == RecommendationMetric.PCA) {
-            return pcaProjection?.get(id)
-                ?: normalized?.get(id)
-                ?: RecommendationVector.of(rawFeatures.toFloatArray())
-        }
-        return normalized?.get(id) ?: RecommendationVector.of(rawFeatures.toFloatArray())
+        return when (metric) {
+            RecommendationMetric.PCA -> pcaProjection?.get(id)
+            RecommendationMetric.MAHALANOBIS -> mahalanobisWhitened?.get(id)
+            else -> normalized?.get(id)
+        } ?: normalized?.get(id) ?: RecommendationVector.of(rawFeatures.toFloatArray())
     }
 }
 
@@ -272,9 +466,9 @@ private fun analyzeSpace(
 }
 
 /**
- * Normalization and PCA only depend on the analyzed library, not on the seed track. Cache them for
- * the current immutable analysis/library snapshots so repeated radio clicks and Daily mix rebuilds
- * do not recompute the whole space every time.
+ * Normalization, PCA and Mahalanobis whitening only depend on the analyzed library, not on the seed
+ * track. Cache them for the current immutable analysis/library snapshots so repeated radio clicks
+ * and Daily mix rebuilds do not recompute the whole space every time.
  */
 private object RecommendationSpaceCache {
     private var cachedAnalysisIndex: AnalysisIndex? = null
@@ -283,6 +477,8 @@ private object RecommendationSpaceCache {
     private var cachedNormalized: Map<Long, RecommendationVector>? = null
     private var cachedPca: Map<Long, RecommendationVector>? = null
     private var pcaComputed = false
+    private var cachedMahalanobis: Map<Long, RecommendationVector>? = null
+    private var mahalanobisComputed = false
 
     @Synchronized
     fun get(
@@ -303,6 +499,8 @@ private object RecommendationSpaceCache {
             }
             cachedPca = null
             pcaComputed = false
+            cachedMahalanobis = null
+            mahalanobisComputed = false
             cachedAnalysisIndex = analysisIndex
             cachedLibraryIndex = libraryIndex
         }
@@ -313,9 +511,17 @@ private object RecommendationSpaceCache {
                     ?.mapValues { (_, values) -> RecommendationVector.of(values) }
             pcaComputed = true
         }
+        if (metric == RecommendationMetric.MAHALANOBIS && !mahalanobisComputed) {
+            cachedMahalanobis =
+                cachedNormalizedRaw
+                    ?.let { mahalanobisWhitening(it) }
+                    ?.mapValues { (_, values) -> RecommendationVector.of(values) }
+            mahalanobisComputed = true
+        }
         return RecommendationSpace(
             cachedNormalized,
             if (metric == RecommendationMetric.PCA) cachedPca else null,
+            if (metric == RecommendationMetric.MAHALANOBIS) cachedMahalanobis else null,
             metric,
         )
     }
@@ -326,6 +532,7 @@ private data class ScoredTrack(
     val distance: Double,
     val transitionScore: Double,
     val learnedScore: Double,
+    val explorationScore: Double,
     val albumKey: AlbumKey?,
     val listeningStats: TrackListeningStats?,
 )
@@ -344,6 +551,10 @@ private fun distance(
         RecommendationMetric.PCA -> euclideanDistance(seedVector.values, candidateVector.values)
         RecommendationMetric.ARTIST_BLEND ->
             artistBlendedDistance(seed, candidate, cosineDistance(seedVector, candidateVector))
+        // The vectors are already whitened by the inverse covariance, so Euclidean distance in
+        // that space is exactly the Mahalanobis distance in the original feature space.
+        RecommendationMetric.MAHALANOBIS ->
+            euclideanDistance(seedVector.values, candidateVector.values)
     }
 }
 
@@ -401,22 +612,8 @@ private fun pcaProject(
     componentCount: Int,
 ): Map<Long, FloatArray>? {
     if (normalized.isEmpty()) return null
-    val dim = normalized.values.first().size
-    val count = normalized.size
-
-    val covariance = Array(dim) { DoubleArray(dim) }
-    val means = DoubleArray(dim)
-    normalized.values.forEach { vector ->
-        for (i in 0 until dim) means[i] += vector.getOrElse(i) { 0f }.toDouble()
-    }
-    for (i in 0 until dim) means[i] /= count
-    normalized.values.forEach { vector ->
-        val centered = DoubleArray(dim) { i -> vector.getOrElse(i) { 0f }.toDouble() - means[i] }
-        for (i in 0 until dim) {
-            for (j in 0 until dim) covariance[i][j] += centered[i] * centered[j]
-        }
-    }
-    for (i in 0 until dim) for (j in 0 until dim) covariance[i][j] /= count
+    val (means, covariance) = centeredCovariance(normalized) ?: return null
+    val dim = covariance.size
 
     // Jacobi rotation sweeps. Afterwards the diagonal of the covariance holds the eigenvalues and
     // the columns of v hold the corresponding eigenvectors.
@@ -476,6 +673,85 @@ private fun pcaProject(
     }
 }
 
+// --- Shared covariance math -------------------------------------------------
+
+private data class CenteredCovariance(val means: DoubleArray, val matrix: Array<DoubleArray>)
+
+/** Mean-centers [normalized] and returns its covariance matrix. */
+private fun centeredCovariance(normalized: Map<Long, FloatArray>): CenteredCovariance? {
+    if (normalized.isEmpty()) return null
+    val dim = normalized.values.first().size
+    val count = normalized.size
+    val means = DoubleArray(dim)
+    normalized.values.forEach { vector ->
+        for (i in 0 until dim) means[i] += vector.getOrElse(i) { 0f }.toDouble()
+    }
+    for (i in 0 until dim) means[i] /= count
+    val covariance = Array(dim) { DoubleArray(dim) }
+    normalized.values.forEach { vector ->
+        val centered = DoubleArray(dim) { i -> vector.getOrElse(i) { 0f }.toDouble() - means[i] }
+        for (i in 0 until dim) {
+            for (j in 0 until dim) covariance[i][j] += centered[i] * centered[j]
+        }
+    }
+    for (i in 0 until dim) for (j in 0 until dim) covariance[i][j] /= count
+    return CenteredCovariance(means, covariance)
+}
+
+// --- M: Mahalanobis distance -------------------------------------------------
+
+private const val MAHALANOBIS_RIDGE = 1e-3
+
+/**
+ * Whitens the normalized feature vectors with the inverse covariance matrix. If `(C + ridge·I) =
+ * L·Lᵀ`, solving `L·z = x` for every vector `x` makes `‖z_a − z_b‖² = (a − b)ᵀ (C + ridge·I)⁻¹ (a −
+ * b)`, i.e. the Mahalanobis distance in the original space. Correlated dimensions are no longer
+ * counted twice, and directions with little variance are penalized more.
+ */
+private fun mahalanobisWhitening(normalized: Map<Long, FloatArray>): Map<Long, FloatArray>? {
+    val covariance = centeredCovariance(normalized)?.matrix ?: return null
+    val regularized =
+        Array(covariance.size) { i ->
+            DoubleArray(covariance.size) { j ->
+                covariance[i][j] + if (i == j) MAHALANOBIS_RIDGE else 0.0
+            }
+        }
+    val cholesky = cholesky(regularized) ?: return null
+    return normalized.mapValues { (_, vector) -> forwardSolve(cholesky, vector) }
+}
+
+/** Cholesky decomposition of a symmetric positive-definite matrix, or null if it is not. */
+private fun cholesky(matrix: Array<DoubleArray>): Array<DoubleArray>? {
+    val n = matrix.size
+    val lower = Array(n) { DoubleArray(n) }
+    for (i in 0 until n) {
+        for (j in 0..i) {
+            var sum = matrix[i][j]
+            for (k in 0 until j) sum -= lower[i][k] * lower[j][k]
+            if (i == j) {
+                if (sum <= 0.0 || !sum.isFinite()) return null
+                lower[i][j] = sqrt(sum)
+            } else {
+                if (lower[j][j] == 0.0) return null
+                lower[i][j] = sum / lower[j][j]
+            }
+        }
+    }
+    return lower
+}
+
+/** Solves `lower · result = vector` for a lower-triangular [lower]. */
+private fun forwardSolve(lower: Array<DoubleArray>, vector: FloatArray): FloatArray {
+    val n = lower.size
+    val result = FloatArray(n)
+    for (i in 0 until n) {
+        var sum = vector.getOrElse(i) { 0f }.toDouble()
+        for (k in 0 until i) sum -= lower[i][k] * result[k]
+        result[i] = (sum / lower[i][i]).toFloat()
+    }
+    return result
+}
+
 // --- G: Genre/artist blend --------------------------------------------------
 
 private const val ARTIST_BLEND_SHARED_ARTIST_WEIGHT = 0.75
@@ -495,10 +771,6 @@ private fun artistBlendedDistance(seed: Track, candidate: Track, baseDistance: D
 
 // --- Diversity reranking and personalization ---------------------------------
 
-private const val DIVERSITY_ARTIST_PENALTY = 0.75
-private const val DIVERSITY_ALBUM_PENALTY = 0.35
-private const val DIVERSITY_GENRE_PENALTY = 0.1
-private const val DIVERSITY_MAX_SHARED_GENRES = 3
 private const val RECENT_PLAY_COOLDOWN_MILLIS = 6 * 60 * 60 * 1000L
 private const val RECENT_PLAY_PENALTY = 0.8
 private const val SKIP_RATE_PENALTY = 0.5
@@ -531,12 +803,68 @@ private fun isRecommendable(
     return track.artists.none { it in history.bannedArtists }
 }
 
-/** How strongly [toId] tends to follow [fromId], normalized to 0..1 per source track. */
-private fun transitionAffinity(history: ListeningHistory, fromId: Long, toId: Long): Double {
-    val outgoing = history.transitions[fromId] ?: return 0.0
-    val count = outgoing[toId] ?: return 0.0
-    val max = outgoing.values.maxOrNull()?.coerceAtLeast(1) ?: 1
-    return count.toDouble() / max
+private const val RANDOM_WALK_DAMPING = 0.85
+private const val RANDOM_WALK_ITERATIONS = 16
+
+/**
+ * Random walk with restart (personalized PageRank) over the observed track-transition graph. Direct
+ * neighbours get most of the mass, but it can also travel through intermediate tracks, so a track
+ * that follows the seed *indirectly* still gets credit. Returns scores normalized to 0..1, or an
+ * empty map when there is no transition data.
+ */
+private fun randomWalkWithRestart(
+    history: ListeningHistory,
+    seedIds: Collection<Long>,
+): Map<Long, Double> {
+    if (history.transitions.isEmpty()) return emptyMap()
+    val seeds = seedIds.distinct()
+    if (seeds.isEmpty()) return emptyMap()
+    val restart = HashMap<Long, Double>()
+    val seedWeight = 1.0 / seeds.size
+    for (id in seeds) restart[id] = seedWeight
+
+    var scores: Map<Long, Double> = restart
+    repeat(RANDOM_WALK_ITERATIONS) {
+        val next = HashMap<Long, Double>()
+        var dangling = 0.0
+        for ((node, probability) in scores) {
+            val edges = history.transitions[node]
+            if (edges.isNullOrEmpty()) {
+                dangling += probability
+                continue
+            }
+            val total = edges.values.sumOf { it }.toDouble()
+            if (total <= 0.0) {
+                dangling += probability
+                continue
+            }
+            for ((target, count) in edges) {
+                next[target] =
+                    (next[target] ?: 0.0) + RANDOM_WALK_DAMPING * probability * count / total
+            }
+        }
+        // Mass on nodes without outgoing edges returns to the restart distribution.
+        val restartMass = 1.0 - RANDOM_WALK_DAMPING + RANDOM_WALK_DAMPING * dangling
+        for ((id, weight) in restart) {
+            next[id] = (next[id] ?: 0.0) + restartMass * weight
+        }
+        scores = next
+    }
+    val max = scores.values.maxOrNull() ?: return emptyMap()
+    if (max <= 0.0) return emptyMap()
+    return scores.mapValues { it.value / max }
+}
+
+private const val EXPLORATION_SCORE_WEIGHT = 0.05
+
+/**
+ * UCB multi-armed-bandit exploration bonus. Tracks with few plays and skips keep a large
+ * uncertainty term, so they are not buried forever by the exploitation terms, while tracks with
+ * many attempts are steadily exploited less. Deterministic, so recommendations stay reproducible.
+ */
+internal fun ucbExplorationBonus(stats: TrackListeningStats?, totalAttempts: Int): Double {
+    val attempts = (stats?.playCount ?: 0) + (stats?.skipCount ?: 0)
+    return sqrt(2.0 * ln(totalAttempts.coerceAtLeast(1).toDouble()) / (attempts + 1))
 }
 
 /** Feature vector for a (seed, candidate) pair, consumed by the learned ranker. */
@@ -625,7 +953,7 @@ private fun learnRankingWeights(
                 to,
                 distance(metric, from, to, fromVector, toVector),
                 history.entries[toId],
-            ) to 1.0
+            ) to 1.0,
         )
 
         val outgoing = history.transitions[fromId].orEmpty()
@@ -650,7 +978,7 @@ private fun learnRankingWeights(
                     negative,
                     distance(metric, from, negative, fromVector, negativeVector),
                     history.entries[negative.id],
-                ) to 0.0
+                ) to 0.0,
             )
             added++
         }
@@ -664,6 +992,18 @@ private class DiversityMetadata(
     val genreIds: IntArray,
 )
 
+private const val MMR_LAMBDA = 0.7
+private const val MMR_ARTIST_WEIGHT = 0.6
+private const val MMR_ALBUM_WEIGHT = 0.3
+private const val MMR_GENRE_WEIGHT = 0.1
+
+/**
+ * Explicit maximal marginal relevance (MMR) reranking. Each step picks `λ·relevance −
+ * (1−λ)·similarityToSelection`, where relevance combines content distance, transition/learned
+ * scores, UCB exploration and personalization penalties, while similarity is the artist/album/genre
+ * overlap with the seed context or the tracks already selected. This replaces the previous ad-hoc
+ * penalty heuristic with a single tunable trade-off.
+ */
 private fun rerankDiverse(
     scored: List<ScoredTrack>,
     count: Int,
@@ -673,15 +1013,20 @@ private fun rerankDiverse(
     useNegativeFeedback: Boolean,
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
-    fun baseScore(track: ScoredTrack): Double =
+    fun relevance(track: ScoredTrack): Double =
         -track.distance +
             TRANSITION_SCORE_WEIGHT * track.transitionScore +
-            LEARNED_SCORE_WEIGHT * track.learnedScore
-    val sorted = scored.sortedByDescending { baseScore(it) }
-    val finiteScores =
-        sorted.map { abs(baseScore(it)) }.filter { it.isFinite() }.sorted()
-    val median = if (finiteScores.isEmpty()) 0.0 else finiteScores[finiteScores.size / 2]
-    val penaltyScale = (abs(median) * 0.5).coerceAtLeast(1e-6)
+            LEARNED_SCORE_WEIGHT * track.learnedScore +
+            EXPLORATION_SCORE_WEIGHT * track.explorationScore -
+            personalizationPenalty(track.listeningStats, now, useNegativeFeedback)
+    val sorted = scored.sortedByDescending { relevance(it) }
+    val minRelevance = sorted.minOf { relevance(it) }
+    val maxRelevance = sorted.maxOf { relevance(it) }
+    val span = (maxRelevance - minRelevance).takeIf { it > 0.0 && it.isFinite() } ?: 1.0
+    val normalizedRelevance =
+        DoubleArray(sorted.size) {
+            (relevance(sorted[it]) - minRelevance) / span
+        }
 
     // Resolve artist/album/genre strings to compact integer IDs once instead of hashing strings
     // inside the selection loop. This keeps reranking free of per-candidate allocations.
@@ -709,10 +1054,6 @@ private fun rerankDiverse(
     val artistFlat = IntArray(totalArtistReferences)
     val genreFlat = IntArray(totalGenreReferences)
     val candidateAlbumIds = IntArray(candidateCount) { -1 }
-    val personalizationBonuses =
-        DoubleArray(candidateCount) { index ->
-            personalizationPenalty(sorted[index].listeningStats, now, useNegativeFeedback)
-        }
 
     var artistPosition = 0
     var genrePosition = 0
@@ -767,30 +1108,25 @@ private fun rerankDiverse(
                 if (reachedCap) continue
             }
 
-            var penalty = 0.0
+            var similarity = 0.0
             for (position in artistStart until artistEnd) {
                 if (selectedArtist[artistFlat[position]]) {
-                    penalty += DIVERSITY_ARTIST_PENALTY
+                    similarity += MMR_ARTIST_WEIGHT
                     break
                 }
             }
             val album = candidateAlbumIds[index]
-            if (album >= 0 && selectedAlbum[album]) penalty += DIVERSITY_ALBUM_PENALTY
+            if (album >= 0 && selectedAlbum[album]) similarity += MMR_ALBUM_WEIGHT
             val genreStart = genreOffsets[index]
             val genreEnd = genreOffsets[index + 1]
             if (genreStart < genreEnd) {
                 var shared = 0
                 for (position in genreStart until genreEnd) {
-                    shared += selectedGenreCounts[genreFlat[position]]
+                    if (selectedGenreCounts[genreFlat[position]] > 0) shared++
                 }
-                if (shared > DIVERSITY_MAX_SHARED_GENRES) {
-                    shared = DIVERSITY_MAX_SHARED_GENRES
-                }
-                if (shared > 0) penalty += shared * DIVERSITY_GENRE_PENALTY
+                similarity += MMR_GENRE_WEIGHT * shared / (genreEnd - genreStart)
             }
-            val score =
-                baseScore(sorted[index]) -
-                    penaltyScale * (penalty + personalizationBonuses[index])
+            val score = MMR_LAMBDA * normalizedRelevance[index] - (1 - MMR_LAMBDA) * similarity
             if (bestIndex == -1 || score > bestScore) {
                 bestIndex = index
                 bestScore = score

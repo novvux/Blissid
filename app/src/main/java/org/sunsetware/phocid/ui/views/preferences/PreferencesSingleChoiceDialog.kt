@@ -18,6 +18,7 @@ class PreferencesSingleChoiceDialog<T>(
     val options: List<Pair<T, String>>,
     val activeOption: (Preferences) -> T,
     val updatePreferences: (Preferences, T) -> Preferences,
+    val optionDescription: (T) -> String? = { null },
 ) : Dialog() {
     @Composable
     override fun Compose(viewModel: MainViewModel) {
@@ -27,6 +28,7 @@ class PreferencesSingleChoiceDialog<T>(
                 items(options) { (option, name) ->
                     UtilityRadioButtonListItem(
                         text = name,
+                        description = optionDescription(option),
                         selected = activeOption(preferences) == option,
                         onSelect = {
                             viewModel.updatePreferences { updatePreferences(it, option) }

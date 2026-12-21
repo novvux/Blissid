@@ -887,6 +887,7 @@ private val Recommendations =
             Item.SingleChoice(
                 title = { Strings[R.string.preferences_recommendation_metric] },
                 itemName = { Strings[it.stringId] },
+                itemDescription = { Strings[it.descriptionId] },
                 icon = Icons.Filled.Functions,
                 options = RecommendationMetric.entries,
                 value = { it.radioMetric },
@@ -1535,6 +1536,7 @@ private sealed class Item {
             options: List<T>,
             value: (Preferences) -> T,
             onSetValue: (preferences: Preferences, new: T) -> Preferences,
+            itemDescription: (T) -> String? = { null },
         ): Clickable<T> {
             return Clickable(
                 title,
@@ -1548,6 +1550,7 @@ private sealed class Item {
                             options = options.map { it to itemName(it) },
                             activeOption = value,
                             updatePreferences = onSetValue,
+                            optionDescription = itemDescription,
                         ),
                     )
                 },

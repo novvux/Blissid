@@ -630,26 +630,18 @@ class PlaylistManager(
                         weight += 0.75
                     }
                 }
-                track to weight.coerceAtLeast(0.1)
+                SeedCandidate(
+                    track,
+                    weight.coerceAtLeast(0.1),
+                    analysisIndex.value.entries[track.id]?.features,
+                )
             }
 
-        val rng = Random(dailyMixSeed(epochDay, restockToken))
-        val pool = weighted.toMutableList()
-        val seeds = mutableListOf<Track>()
-        repeat(minOf(DAILY_MIX_SEED_COUNT, pool.size)) {
-            val total = pool.sumOf { it.second }
-            var target = rng.nextDouble() * total
-            var selectedIndex = pool.indices.last
-            for (index in pool.indices) {
-                target -= pool[index].second
-                if (target <= 0.0) {
-                    selectedIndex = index
-                    break
-                }
-            }
-            seeds += pool.removeAt(selectedIndex).first
-        }
-        return seeds
+        return selectClusterBalancedSeeds(
+            weighted,
+            DAILY_MIX_SEED_COUNT,
+            Random(dailyMixSeed(epochDay, restockToken)),
+        )
     }
 
     fun toggleFavorite(track: Track) {

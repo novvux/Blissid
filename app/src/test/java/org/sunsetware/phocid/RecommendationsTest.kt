@@ -2,23 +2,28 @@ package org.sunsetware.phocid
 
 import com.ibm.icu.text.Collator
 import java.util.Locale
+import kotlin.random.Random
 import org.assertj.core.api.Assertions.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.sunsetware.phocid.data.AnalysisEntry
 import org.sunsetware.phocid.data.AnalysisIndex
-import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.InvalidTrack
 import org.sunsetware.phocid.data.LibraryIndex
+import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.RecommendationMetric
+import org.sunsetware.phocid.data.SeedCandidate
 import org.sunsetware.phocid.data.Track
+import org.sunsetware.phocid.data.TrackListeningStats
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
 import org.sunsetware.phocid.data.normalize
 import org.sunsetware.phocid.data.recommend
 import org.sunsetware.phocid.data.recommendFromSeeds
+import org.sunsetware.phocid.data.selectClusterBalancedSeeds
 import org.sunsetware.phocid.data.trainLogisticWeights
+import org.sunsetware.phocid.data.ucbExplorationBonus
 
 @RunWith(RobolectricTestRunner::class)
 class RecommendationsTest {
@@ -284,10 +289,9 @@ class RecommendationsTest {
                                 skipCount = 5,
                                 lastSkippedAt = now - 100_000L,
                             ),
-                    )
+                    ),
             )
-        val result =
-            recommend(seed, index, AnalysisIndex(entries), history = history, now = now)
+        val result = recommend(seed, index, AnalysisIndex(entries), history = history, now = now)
         assertThat(result.map { it.id }).containsExactly(1L, 4L, 3L, 2L)
     }
 
@@ -305,10 +309,7 @@ class RecommendationsTest {
                 3L to AnalysisEntry(3, 1, features(1.0)),
                 4L to AnalysisEntry(4, 1, features(1.0)),
             )
-        val history =
-            ListeningHistory()
-                .setDisliked(2L, true)
-                .banArtist("Banned")
+        val history = ListeningHistory().setDisliked(2L, true).banArtist("Banned")
         val result =
             recommend(
                 seed,
@@ -332,10 +333,7 @@ class RecommendationsTest {
                 2L to AnalysisEntry(2, 1, features(1.0)),
                 3L to AnalysisEntry(3, 1, features(1.0)),
             )
-        val history =
-            ListeningHistory()
-                .setDisliked(2L, true)
-                .banArtist("Banned")
+        val history = ListeningHistory().setDisliked(2L, true).banArtist("Banned")
         val result = recommend(seed, index, AnalysisIndex(entries), history = history)
         assertThat(result.map { it.id }).containsExactlyInAnyOrder(1L, 2L, 3L)
     }
@@ -364,6 +362,98 @@ class RecommendationsTest {
                 .recordTransition(1L, 3L)
         val result = recommend(seed, index, AnalysisIndex(entries), history = history)
         assertThat(result.map { it.id }).containsExactly(1L, 3L, 2L)
+    }
+
+    @Test
+    fun recommend_mahalanobis_AccountsForCorrelatedFeatures() {
+        val seed = track(1)
+        // The library lies on y = x, so both dimensions are perfectly correlated.
+        val correlated = (2L..13L).map { track(it) }
+        val alongManifold = track(20)
+        val offAxis = track(21)
+        val index = libraryIndex(listOf(seed) + correlated + alongManifold + offAxis)
+        val entries = buildMap {
+            put(1L, AnalysisEntry(1, 1, features(0.0, 0.0)))
+            correlated.forEachIndexed { i, t ->
+                put(t.id, AnalysisEntry(t.id, 1, features(10.0 + i, 10.0 + i)))
+            }
+            put(20L, AnalysisEntry(20, 1, features(1.5, 1.5)))
+            put(21L, AnalysisEntry(21, 1, features(1.0, 0.0)))
+        }
+
+        val euclidean =
+            recommend(
+                seed,
+                index,
+                AnalysisIndex(entries),
+                count = 2,
+                metric = RecommendationMetric.EUCLIDEAN,
+            )
+        val mahalanobis =
+            recommend(
+                seed,
+                index,
+                AnalysisIndex(entries),
+                count = 2,
+                metric = RecommendationMetric.MAHALANOBIS,
+            )
+
+        // Euclidean prefers (1,0) because it is closer in a straight line. Mahalanobis knows the
+        // dimensions are correlated and prefers the point that stays on the observed manifold.
+        assertThat(euclidean.drop(1).first().id).isEqualTo(21L)
+        assertThat(mahalanobis.drop(1).first().id).isEqualTo(20L)
+    }
+
+    @Test
+    fun recommend_randomWalkGivesCreditToIndirectTransitions() {
+        val seed = track(1)
+        val direct = track(2)
+        val indirect = track(3)
+        val unrelated = track(4)
+        // unrelated is listed before indirect, so a zero-transition tie would keep it ahead.
+        val index = libraryIndex(listOf(seed, direct, unrelated, indirect))
+        val entries = (1L..4L).associateWith { AnalysisEntry(it, 1, features(1.0)) }
+        val history = ListeningHistory().recordTransition(1L, 2L).recordTransition(2L, 3L)
+
+        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+
+        // Direct affinity alone gives 2 > {3, 4}; the walk gives 2 > 3 > 4.
+        assertThat(result.map { it.id }).containsExactly(1L, 2L, 3L, 4L)
+    }
+
+    @Test
+    fun clusterBalancedSeeds_CoverDifferentMoods() {
+        val candidates =
+            listOf(
+                SeedCandidate(track(1), 1.0, features(0.0, 0.0)),
+                SeedCandidate(track(2), 1.0, features(0.1, 0.0)),
+                SeedCandidate(track(3), 1.0, features(0.2, 0.0)),
+                SeedCandidate(track(4), 1.0, features(10.0, 10.0)),
+                SeedCandidate(track(5), 1.0, features(10.1, 10.0)),
+                SeedCandidate(track(6), 1.0, features(10.2, 10.0)),
+            )
+
+        val seeds = selectClusterBalancedSeeds(candidates, 2, Random(42))
+
+        assertThat(seeds).hasSize(2)
+        assertThat(seeds.count { it.id <= 3 }).isEqualTo(1)
+        assertThat(seeds.count { it.id >= 4 }).isEqualTo(1)
+    }
+
+    @Test
+    fun ucbExplorationBonus_PrefersUnderplayedTracks() {
+        val totalAttempts = 100
+        val unseen = ucbExplorationBonus(null, totalAttempts)
+        val skipped = ucbExplorationBonus(TrackListeningStats(skipCount = 10), totalAttempts)
+        val played =
+            ucbExplorationBonus(
+                TrackListeningStats(playCount = 50, skipCount = 10),
+                totalAttempts,
+            )
+
+        assertThat(unseen).isGreaterThan(skipped)
+        assertThat(skipped).isGreaterThan(played)
+        assertThat(ucbExplorationBonus(null, totalAttempts)).isEqualTo(unseen)
     }
 
     @Test

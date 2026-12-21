@@ -92,6 +92,7 @@ fun UtilityRadioButtonListItem(
     selected: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
+    description: String? = null,
 ) {
     Row(
         modifier =
@@ -107,7 +108,16 @@ fun UtilityRadioButtonListItem(
             onClick = onSelect,
             modifier = Modifier.padding(start = 12.dp, end = 4.dp),
         )
-        Text(text = text, style = Typography.bodyLarge)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = text, style = Typography.bodyLarge)
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = Typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
