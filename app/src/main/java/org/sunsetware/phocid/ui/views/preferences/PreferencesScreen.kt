@@ -15,6 +15,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,7 +61,6 @@ import androidx.compose.material.icons.filled.HourglassFull
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RoundedCorner
 import androidx.compose.material.icons.filled.SafetyDivider
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShapeLine
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ShuffleOn
@@ -78,6 +79,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.SpaceDashboard
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Sync
@@ -132,8 +134,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.descriptors.elementNames
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToStream
 import org.apache.commons.io.FilenameUtils
 import org.sunsetware.phocid.BuildConfig
@@ -144,6 +147,8 @@ import org.sunsetware.phocid.UiManager
 import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.ArtworkColorPreference
 import org.sunsetware.phocid.data.DarkThemePreference
+import org.sunsetware.phocid.data.DataBackup
+import org.sunsetware.phocid.data.DataBackupJson
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.HighResArtworkPreference
 import org.sunsetware.phocid.data.LibraryIndex
@@ -155,10 +160,12 @@ import org.sunsetware.phocid.data.PreviousButtonRestartsCurrentTrack
 import org.sunsetware.phocid.data.RecommendationMetric
 import org.sunsetware.phocid.data.ShapePreference
 import org.sunsetware.phocid.data.TabStylePreference
+import org.sunsetware.phocid.data.compactAnalysisIndex
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.globals.format
 import org.sunsetware.phocid.ui.components.Scrollbar
+import org.sunsetware.phocid.ui.components.UtilityListHeader
 import org.sunsetware.phocid.ui.components.UtilityListItem
 import org.sunsetware.phocid.ui.components.UtilityListItemWithCustomSubtitle
 import org.sunsetware.phocid.ui.components.UtilitySwitchListItem
@@ -184,7 +191,7 @@ object PreferencesScreen : TopLevelScreen() {
             Recommendations,
             Indexing,
             Statistics,
-            Miscellaneous,
+            Data,
             About,
         )
 
@@ -220,7 +227,10 @@ object PreferencesScreen : TopLevelScreen() {
                                 subtitle = {
                                     ExamplesSubtitle(
                                         page.items
-                                            .filter { it !is Item.ConditionalClickable }
+                                            .filter {
+                                                it !is Item.ConditionalClickable &&
+                                                    it !is Item.Header
+                                            }
                                             .map { it.title() },
                                     )
                                 },
@@ -317,12 +327,38 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                     LazyColumn(state = lazyListState) {
                         items(page.items) { item ->
                             when (item) {
+                                is Item.Header -> UtilityListHeader(item.title())
                                 is Item.NonInteractive -> {
                                     UtilityListItem(
                                         title = item.title(),
                                         subtitle =
                                             with(item) { preferencesScreenContext.subtitle() },
                                         lead = { LeadIcon(item.icon) },
+                                    )
+                                }
+                                is Item.Actions -> {
+                                    UtilityListItem(
+                                        title = item.title(),
+                                        subtitle =
+                                            with(item) { preferencesScreenContext.subtitle() },
+                                        lead = { LeadIcon(item.icon) },
+                                        actions = {
+                                            Row(
+                                                modifier = Modifier.negativePadding(end = 12.dp),
+                                            ) {
+                                                for (action in item.actions) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            with(action) {
+                                                                preferencesScreenContext.onClick()
+                                                            }
+                                                        },
+                                                    ) {
+                                                        Icon(action.icon, action.title())
+                                                    }
+                                                }
+                                            }
+                                        },
                                     )
                                 }
                                 is Item.Clickable<*> -> {
@@ -1113,11 +1149,98 @@ private val Indexing =
         ),
     )
 
-private val Miscellaneous =
+private val Data =
     Page(
-        R.string.preferences_miscellaneous,
-        Icons.Filled.MoreHoriz,
+        R.string.preferences_data,
+        Icons.Filled.Storage,
         listOf(
+            Item.Header { Strings[R.string.preferences_data_backup] },
+            Item.Actions(
+                title = { Strings[R.string.preferences_data_app_settings] },
+                subtitle = { Strings[R.string.preferences_data_app_settings_subtitle] },
+                icon = Icons.Filled.Settings,
+                actions =
+                    listOf(
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_export_app_settings] },
+                            Icons.Filled.Save,
+                            { exportData(DataBackupTarget.APP_SETTINGS) },
+                        ),
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_import_app_settings] },
+                            Icons.Filled.UploadFile,
+                            { importData(DataBackupTarget.APP_SETTINGS) },
+                        ),
+                    ),
+            ),
+            Item.Actions(
+                title = { Strings[R.string.preferences_data_user_statistics] },
+                subtitle = { Strings[R.string.preferences_data_user_statistics_subtitle] },
+                icon = Icons.Filled.BarChart,
+                actions =
+                    listOf(
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_export_user_statistics] },
+                            Icons.Filled.Save,
+                            { exportData(DataBackupTarget.USER_STATISTICS) },
+                        ),
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_import_user_statistics] },
+                            Icons.Filled.UploadFile,
+                            { importData(DataBackupTarget.USER_STATISTICS) },
+                        ),
+                    ),
+            ),
+            Item.Actions(
+                title = { Strings[R.string.preferences_data_recommendation_cache] },
+                subtitle = { Strings[R.string.preferences_data_recommendation_cache_subtitle] },
+                icon = Icons.Filled.GraphicEq,
+                actions =
+                    listOf(
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_export_recommendation_cache] },
+                            Icons.Filled.Save,
+                            { exportData(DataBackupTarget.RECOMMENDATION_CACHE) },
+                        ),
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_import_recommendation_cache] },
+                            Icons.Filled.UploadFile,
+                            { importData(DataBackupTarget.RECOMMENDATION_CACHE) },
+                        ),
+                    ),
+            ),
+            Item.Actions(
+                title = { Strings[R.string.preferences_data_all] },
+                subtitle = { Strings[R.string.preferences_data_all_subtitle] },
+                icon = Icons.Filled.AllInbox,
+                actions =
+                    listOf(
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_export_all] },
+                            Icons.Filled.Save,
+                            { exportData(DataBackupTarget.EVERYTHING) },
+                        ),
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_import_all] },
+                            Icons.Filled.UploadFile,
+                            { importData(DataBackupTarget.EVERYTHING) },
+                        ),
+                    ),
+            ),
+            Item.Header { Strings[R.string.preferences_data_playlists] },
+            Item.Clickable(
+                title = { Strings[R.string.preferences_playlist_io_settings] },
+                subtitle = { null },
+                icon = Icons.Filled.ImportExport,
+                onClick = { uiManager.openDialog(PlaylistIoSettingsDialog()) },
+            ),
+            Item.Clickable(
+                title = { Strings[R.string.playlist_io_sync] },
+                subtitle = { null },
+                icon = Icons.Filled.Sync,
+                onClick = { uiManager.openTopLevelScreen(PlaylistIoScreen.sync()) },
+            ),
+            Item.Header { Strings[R.string.preferences_data_other] },
             Item.SingleChoice(
                 title = { Strings[R.string.preferences_text_encoding] },
                 itemName = {
@@ -1153,75 +1276,6 @@ private val Miscellaneous =
                         )
                     } else {
                         imagesPermissionState?.launchPermissionRequest()
-                    }
-                },
-            ),
-            Item.Clickable(
-                title = { Strings[R.string.preferences_playlist_io_settings] },
-                subtitle = { null },
-                icon = Icons.Filled.ImportExport,
-                onClick = { uiManager.openDialog(PlaylistIoSettingsDialog()) },
-            ),
-            Item.Clickable(
-                title = { Strings[R.string.playlist_io_sync] },
-                subtitle = { null },
-                icon = Icons.Filled.Sync,
-                onClick = { uiManager.openTopLevelScreen(PlaylistIoScreen.sync()) },
-            ),
-            Item.Clickable(
-                title = { Strings[R.string.preferences_import] },
-                subtitle = { null },
-                icon = Icons.Filled.UploadFile,
-                onClick = {
-                    uiManager.intentLauncher.get()?.openJsonDocument { uri ->
-                        if (uri == null) return@openJsonDocument
-                        try {
-                            context.contentResolver.openInputStream(uri)?.use { stream ->
-                                updatePreferences {
-                                    @Suppress("JSON_FORMAT_REDUNDANT")
-                                    Json { ignoreUnknownKeys = true }
-                                        .decodeFromStream<Preferences>(stream)
-                                }
-                            }
-                            uiManager.toast(Strings[R.string.toast_preferences_import_success])
-                        } catch (ex: Exception) {
-                            Log.e("Phocid", "Error importing preferences", ex)
-                            uiManager.toast(
-                                Strings[R.string.toast_preferences_import_failed].icuFormat(
-                                    ex.toString(),
-                                ),
-                            )
-                        }
-                    }
-                },
-            ),
-            Item.Clickable(
-                title = { Strings[R.string.preferences_export] },
-                subtitle = { null },
-                icon = Icons.Filled.Save,
-                onClick = {
-                    val date =
-                        SimpleDateFormat.getInstanceForSkeleton("yyyy-MM-dd", Locale.ROOT)
-                            .format(LocalDateTime.now())
-                    uiManager.intentLauncher.get()?.createJsonDocument(
-                        "phocid-preferences-$date.json",
-                    ) { uri ->
-                        if (uri == null) return@createJsonDocument
-                        try {
-                            context.contentResolver.openOutputStream(uri)?.use { stream ->
-                                @Suppress("JSON_FORMAT_REDUNDANT")
-                                Json { ignoreUnknownKeys = true }
-                                    .encodeToStream(preferences, stream)
-                            }
-                            uiManager.toast(Strings[R.string.toast_preferences_export_success])
-                        } catch (ex: Exception) {
-                            Log.e("Phocid", "Error exporting preferences", ex)
-                            uiManager.toast(
-                                Strings[R.string.toast_preferences_export_failed].icuFormat(
-                                    ex.toString(),
-                                ),
-                            )
-                        }
                     }
                 },
             ),
@@ -1299,6 +1353,135 @@ private fun PreferencesScreenContext.dumpLogcat() {
     }
 }
 
+private enum class DataBackupTarget(val fileLabel: String) {
+    APP_SETTINGS("app-settings"),
+    USER_STATISTICS("user-statistics"),
+    RECOMMENDATION_CACHE("recommendation-cache"),
+    EVERYTHING("data"),
+}
+
+private fun PreferencesScreenContext.exportData(target: DataBackupTarget) {
+    val date =
+        SimpleDateFormat.getInstanceForSkeleton("yyyy-MM-dd", Locale.ROOT)
+            .format(LocalDateTime.now())
+    val backup =
+        when (target) {
+            DataBackupTarget.APP_SETTINGS -> DataBackup(appSettings = preferences)
+            DataBackupTarget.USER_STATISTICS -> DataBackup(userStatistics = listeningHistory)
+            DataBackupTarget.RECOMMENDATION_CACHE -> DataBackup(recommendationCache = analysisIndex)
+            DataBackupTarget.EVERYTHING ->
+                DataBackup(
+                    appSettings = preferences,
+                    userStatistics = listeningHistory,
+                    recommendationCache = analysisIndex,
+                )
+        }
+    uiManager.intentLauncher.get()?.createJsonDocument("blissid-${target.fileLabel}-$date.json") {
+        uri ->
+        if (uri == null) return@createJsonDocument
+        try {
+            val stream =
+                context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Can't open output stream")
+            stream.use { DataBackupJson.encodeToStream(backup, it) }
+            uiManager.toast(Strings[R.string.toast_data_export_success])
+        } catch (ex: Exception) {
+            Log.e("Phocid", "Error exporting data", ex)
+            uiManager.toast(Strings[R.string.toast_data_export_failed].icuFormat(ex.toString()))
+        }
+    }
+}
+
+private fun PreferencesScreenContext.importData(target: DataBackupTarget) {
+    uiManager.intentLauncher.get()?.openJsonDocument { uri ->
+        if (uri == null) return@openJsonDocument
+        try {
+            val text =
+                context.contentResolver.openInputStream(uri)?.use {
+                    it.readBytes().decodeToString()
+                } ?: throw IllegalStateException("Can't open input stream")
+            val backup = parseDataBackup(target, text)
+            if (backup == null || !applyDataBackup(target, backup)) {
+                uiManager.toast(Strings[R.string.toast_data_import_empty])
+                return@openJsonDocument
+            }
+            uiManager.toast(Strings[R.string.toast_data_import_success])
+        } catch (ex: Exception) {
+            Log.e("Phocid", "Error importing data", ex)
+            uiManager.toast(Strings[R.string.toast_data_import_failed].icuFormat(ex.toString()))
+        }
+    }
+}
+
+private fun parseDataBackup(target: DataBackupTarget, text: String): DataBackup? {
+    val element =
+        runCatching { DataBackupJson.parseToJsonElement(text) }.getOrNull() as? JsonObject
+            ?: return null
+    val backupFields = DataBackup.serializer().descriptor.elementNames.toSet()
+    if (element.keys.any { it in backupFields }) {
+        val backup = runCatching {
+            DataBackupJson.decodeFromJsonElement(DataBackup.serializer(), element)
+        }
+            .getOrNull()
+        return backup?.takeIf { target.isIncludedIn(it) }
+    }
+    // Older exports contain the preferences object directly instead of a DataBackup.
+    if (target != DataBackupTarget.APP_SETTINGS) return null
+    val preferenceFields = Preferences.serializer().descriptor.elementNames.toSet()
+    if (element.keys.none { it in preferenceFields }) return null
+    return runCatching {
+        DataBackup(
+            appSettings = DataBackupJson.decodeFromJsonElement(Preferences.serializer(), element),
+        )
+    }
+        .getOrNull()
+}
+
+private fun DataBackupTarget.isIncludedIn(backup: DataBackup): Boolean =
+    when (this) {
+        DataBackupTarget.APP_SETTINGS -> backup.appSettings != null
+        DataBackupTarget.USER_STATISTICS -> backup.userStatistics != null
+        DataBackupTarget.RECOMMENDATION_CACHE -> backup.recommendationCache != null
+        DataBackupTarget.EVERYTHING ->
+            backup.appSettings != null ||
+                backup.userStatistics != null ||
+                backup.recommendationCache != null
+    }
+
+private fun PreferencesScreenContext.applyDataBackup(
+    target: DataBackupTarget,
+    backup: DataBackup,
+): Boolean {
+    return when (target) {
+        DataBackupTarget.APP_SETTINGS ->
+            backup.appSettings?.let { imported ->
+                updatePreferences { imported.upgrade() }
+                true
+            } ?: false
+        DataBackupTarget.USER_STATISTICS ->
+            backup.userStatistics?.let { imported ->
+                GlobalData.listeningHistory.update { imported }
+                true
+            } ?: false
+        DataBackupTarget.RECOMMENDATION_CACHE ->
+            backup.recommendationCache?.let { imported ->
+                GlobalData.analysisIndex.update { imported }
+                coroutineScope.launch {
+                    withContext(Dispatchers.IO) { compactAnalysisIndex(context, imported) }
+                }
+                true
+            } ?: false
+        DataBackupTarget.EVERYTHING ->
+            listOf(
+                    DataBackupTarget.APP_SETTINGS,
+                    DataBackupTarget.USER_STATISTICS,
+                    DataBackupTarget.RECOMMENDATION_CACHE,
+                )
+                .map { applyDataBackup(it, backup) }
+                .any { it }
+    }
+}
+
 private data class PreferencesScreenContext(
     val context: Context,
     val coroutineScope: CoroutineScope,
@@ -1318,13 +1501,28 @@ private data class PreferencesScreenContext(
 
 private data class Page(val stringId: Int, val icon: ImageVector, val items: List<Item>)
 
+private data class PreferenceAction(
+    val title: () -> String,
+    val icon: ImageVector,
+    val onClick: PreferencesScreenContext.() -> Unit,
+)
+
 private sealed class Item {
     abstract val title: () -> String
+
+    data class Header(override val title: () -> String) : Item()
 
     data class NonInteractive(
         override val title: () -> String,
         val subtitle: PreferencesScreenContext.() -> String?,
         val icon: ImageVector,
+    ) : Item()
+
+    data class Actions(
+        override val title: () -> String,
+        val subtitle: PreferencesScreenContext.() -> String?,
+        val icon: ImageVector,
+        val actions: List<PreferenceAction>,
     ) : Item()
 
     data class Clickable<T>(

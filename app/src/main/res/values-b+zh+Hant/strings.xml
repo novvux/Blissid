@@ -203,7 +203,6 @@
     <string name="preferences_lyrics_display_disabled">已停用</string>
     <string name="preferences_lyrics_display_two_lines">兩行</string>
     <string name="preferences_lyrics_scaling">歌詞縮放比例</string>
-    <string name="preferences_miscellaneous">雜項</string>
     <string name="preferences_multiplier_number">{0, number, ::.00}×</string>
     <string name="preferences_notification_button_favorite">收藏</string>
     <string name="preferences_notification_button_repeat">重複</string>

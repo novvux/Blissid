@@ -183,6 +183,26 @@
     <string name="preferences_dark_theme_dark">Dark</string>
     <string name="preferences_dark_theme_light">Light</string>
     <string name="preferences_dark_theme_system">Follow system</string>
+    <string name="preferences_data">Data</string>
+    <string name="preferences_data_all">All data</string>
+    <string name="preferences_data_all_subtitle">Everything in a single file</string>
+    <string name="preferences_data_app_settings">App settings</string>
+    <string name="preferences_data_app_settings_subtitle">Theme, playback, library and widget options</string>
+    <string name="preferences_data_backup">Backup and restore</string>
+    <string name="preferences_data_export_all">Export all data</string>
+    <string name="preferences_data_export_app_settings">Export app settings</string>
+    <string name="preferences_data_export_recommendation_cache">Export recommendation cache</string>
+    <string name="preferences_data_export_user_statistics">Export user statistics</string>
+    <string name="preferences_data_import_all">Import all data</string>
+    <string name="preferences_data_import_app_settings">Import app settings</string>
+    <string name="preferences_data_import_recommendation_cache">Import recommendation cache</string>
+    <string name="preferences_data_import_user_statistics">Import user statistics</string>
+    <string name="preferences_data_other">Other</string>
+    <string name="preferences_data_playlists">Playlists</string>
+    <string name="preferences_data_recommendation_cache">Recommendation cache</string>
+    <string name="preferences_data_recommendation_cache_subtitle">Audio analysis used to generate recommendations</string>
+    <string name="preferences_data_user_statistics">User statistics</string>
+    <string name="preferences_data_user_statistics_subtitle">Play counts, skips and listening history</string>
     <string name="preferences_default_shuffle_mode_keep_current">Keep current setting</string>
     <!-- Set shuffle mode to this value when starting playback by clicking on a track -->
     <string name="preferences_default_shuffle_mode_list">Default shuffle mode (list)</string>
@@ -258,7 +278,6 @@
     <string name="preferences_previous_button_restarts_current_track">“Previous” button restarts current track</string>
     <string name="preferences_previous_button_restarts_current_track_after">After {0, plural, one {# second} other {# seconds}}</string>
     <string name="preferences_previous_button_restarts_current_track_never">Never</string>
-    <string name="preferences_miscellaneous">Miscellaneous</string>
     <string name="preferences_multiplier_number">{0, number, ::.00}×</string>
     <string name="preferences_notification_button_favorite">Favorite</string>
     <string name="preferences_notification_button_repeat">Repeat</string>
@@ -365,6 +384,11 @@
     <string name="tab_tracks">Tracks</string>
     <string name="toast_cant_open_system_equalizer">Can’t open system equalizer</string>
     <string name="toast_crash_saved_to">Crash log saved to {0}</string>
+    <string name="toast_data_export_failed">Export failed: {0}</string>
+    <string name="toast_data_export_success">Exported data</string>
+    <string name="toast_data_import_empty">No matching data found in file</string>
+    <string name="toast_data_import_failed">Import failed: {0}</string>
+    <string name="toast_data_import_success">Imported data</string>
     <string name="toast_dump_logcat_failed">Dump failed: {0}</string>
     <string name="toast_dump_logcat_success">Dumped logcat</string>
     <string name="toast_playlist_exported">Exported {0, plural, one {# playlist} other {# playlists}}</string>

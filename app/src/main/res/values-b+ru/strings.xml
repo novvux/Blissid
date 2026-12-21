@@ -214,7 +214,6 @@
     <string name="preferences_lyrics_display_disabled">Отключено</string>
     <string name="preferences_lyrics_display_two_lines">Две строки</string>
     <string name="preferences_lyrics_scaling">Масштабирование текста песни</string>
-    <string name="preferences_miscellaneous">Разное</string>
     <string name="preferences_multiplier_number">{0, number, ::.00}×</string>
     <string name="preferences_notification_button_favorite">Избранное</string>
     <string name="preferences_notification_button_repeat">Повтор</string>
