@@ -8,8 +8,11 @@ Build data with GPU/NPU (something that will make scanning faster)
 Move and test disabling recommendations
 Add russian translation to readme
 Transition to line with synced lyrics
-Start radio from playlist
+(DONE) Start radio from playlist
 (DONE) Restock button on daily playlist
-Чтобы конец предыдущего был похож на начало следующего
+(DONE) Crossfade
+(DONE) Чтобы конец предыдущего был похож на начало следующего
+Add togglable to stop collectiong user data
 
 *Maybe* Add support for skins
+*Maybe* Add an effect for crossfade

@@ -98,6 +98,10 @@ data class Preferences(
     val defaultShuffleModeList: DefaultShuffleMode = DefaultShuffleMode.KEEP_CURRENT,
     val previousButtonRestartsCurrentTrack: PreviousButtonRestartsCurrentTrack =
         PreviousButtonRestartsCurrentTrack.AFTER_3_SECONDS,
+    /** Length of the overlap between consecutive tracks; 0 disables crossfading. */
+    val crossfadeDurationSeconds: Int = 0,
+    /** Whether crossfades also match tempo and beat phase between the two tracks. */
+    val crossfadeBeatMatching: Boolean = false,
     // Some device HALs advertise Opus offload but fail at runtime (AudioTrack write error),
     // which used to make media3 retry forever. Playback now detects those failures and falls
     // back to PCM for the rest of the session, so offload can be on by default. The V3 key

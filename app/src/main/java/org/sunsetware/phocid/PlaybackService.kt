@@ -70,6 +70,7 @@ import org.sunsetware.phocid.data.transformOnSetTracks
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.service.AudioOffloadErrors
 import org.sunsetware.phocid.service.AudioOffloadFallback
+import org.sunsetware.phocid.service.CrossfadeController
 import org.sunsetware.phocid.service.CustomizedBitmapLoader
 import org.sunsetware.phocid.service.CustomizedPlayer
 import org.sunsetware.phocid.utils.Random
@@ -79,6 +80,8 @@ private data class PlaybackPreferences(
     val pauseOnFocusLoss: Boolean,
     val autoplay: Boolean,
     val audioOffloading: Boolean,
+    val crossfadeDurationSeconds: Int,
+    val crossfadeBeatMatching: Boolean,
     val reshuffleOnRepeat: Boolean,
     val defaultShuffleModeTrack: DefaultShuffleMode,
     val defaultShuffleModeList: DefaultShuffleMode,
@@ -104,6 +107,7 @@ class PlaybackService : MediaLibraryService() {
     private var autoplayJob: Job? = null
     private val offloadFallback = AudioOffloadFallback.processWide
     private var appliedOffloadPreferences: AudioOffloadPreferences? = null
+    private lateinit var crossfade: CrossfadeController
     @Volatile private var offloadedPlaybackActive = false
     @Volatile private var offloadRecoveryAttempted = false
     @Volatile private var lastIndex = null as Int?
@@ -126,6 +130,12 @@ class PlaybackService : MediaLibraryService() {
                     .maxSeekToPreviousPositionMs,
                 offloadFallback,
             )
+
+        crossfade = CrossfadeController(this, player.inner, player.audioAttributes)
+        crossfade.setDurationMs(
+            GlobalData.preferences.value.crossfadeDurationSeconds * 1000L,
+        )
+        crossfade.setBeatMatchingEnabled(GlobalData.preferences.value.crossfadeBeatMatching)
 
         // Apply the offload preference before playback starts. media3 falls back to PCM decoding
         // automatically when the device cannot offload the current format.
@@ -162,6 +172,8 @@ class PlaybackService : MediaLibraryService() {
                         it.pauseOnFocusLoss,
                         it.autoplay,
                         it.audioOffloading,
+                        it.crossfadeDurationSeconds,
+                        it.crossfadeBeatMatching,
                         it.reshuffleOnRepeat,
                         it.defaultShuffleModeTrack,
                         it.defaultShuffleModeList,
@@ -174,6 +186,8 @@ class PlaybackService : MediaLibraryService() {
                     player.setAudioAttributes(player.audioAttributes, preferences.pauseOnFocusLoss)
                     autoplayEnabled = preferences.autoplay
                     audioOffloading = preferences.audioOffloading
+                    crossfade.setDurationMs(preferences.crossfadeDurationSeconds * 1000L)
+                    crossfade.setBeatMatchingEnabled(preferences.crossfadeBeatMatching)
                     player.updateAudioOffloading(audioOffloading)
                     reshuffleOnRepeat = preferences.reshuffleOnRepeat
                     defaultShuffleModeTrack = preferences.defaultShuffleModeTrack
@@ -229,6 +243,7 @@ class PlaybackService : MediaLibraryService() {
         mainHandler.removeCallbacksAndMessages(null)
         getSystemService(AudioManager::class.java)
             .unregisterAudioDeviceCallback(audioDeviceCallback)
+        if (::crossfade.isInitialized) crossfade.close()
         mediaSession?.run {
             player.release()
             release()
@@ -821,8 +836,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun Player.updateAudioOffloading(audioOffloading: Boolean) {
+        // Crossfade needs the PCM path: offloaded output adds a large, device-dependent latency,
+        // which would misalign the two players during the blend and the handoff.
         val offloadPreferences =
-            if (audioOffloading && !offloadFallback.isDisabled) {
+            if (audioOffloading && !offloadFallback.isDisabled && !crossfade.enabled) {
                 AudioOffloadPreferences.Builder()
                     .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
                     // Offload trades gapless transitions for battery savings on devices that

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Commit
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
@@ -825,6 +826,31 @@ private val Playback =
                 value = { it.previousButtonRestartsCurrentTrack },
                 onSetValue = { preferences, new ->
                     preferences.copy(previousButtonRestartsCurrentTrack = new)
+                },
+            ),
+            Item.Slider(
+                title = { Strings[R.string.preferences_crossfade] },
+                numberFormatter = {
+                    if (it <= 0f) Strings[R.string.preferences_crossfade_off]
+                    else Strings[R.string.preferences_crossfade_seconds].icuFormat(it.toInt())
+                },
+                icon = Icons.Filled.CompareArrows,
+                value = { it.crossfadeDurationSeconds.toFloat() },
+                default = 0f,
+                min = 0f,
+                max = 12f,
+                steps = 11,
+                onSetValue = { preferences, new ->
+                    preferences.copy(crossfadeDurationSeconds = new.toInt())
+                },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_crossfade_beat_matching] },
+                subtitle = { Strings[R.string.preferences_crossfade_beat_matching_subtitle] },
+                icon = Icons.Filled.GraphicEq,
+                value = { it.crossfadeBeatMatching },
+                onSetValue = { preferences, new ->
+                    preferences.copy(crossfadeBeatMatching = new)
                 },
             ),
             Item.Toggle(
