@@ -57,6 +57,10 @@ data class Preferences(
     val radioMetric: RecommendationMetric = RecommendationMetric.EUCLIDEAN,
     val radioCount: Int = 100,
     val radioPreferDifferentArtists: Boolean = false,
+    /** Experimental ranking stages; off until they prove a quality gain. */
+    val recommendationMmrEnabled: Boolean = false,
+    val recommendationUcbEnabled: Boolean = false,
+    val recommendationMoodPlaylistsEnabled: Boolean = false,
     /**
      * Whether "not interested" tracks and banned artists are excluded from recommendations. Off
      * by default: a local library usually contains only music the user already likes.

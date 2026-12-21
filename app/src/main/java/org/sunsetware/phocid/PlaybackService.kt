@@ -61,6 +61,7 @@ import org.sunsetware.phocid.data.getChildMediaItems
 import org.sunsetware.phocid.data.getMediaItem
 import org.sunsetware.phocid.data.isFavorite
 import org.sunsetware.phocid.data.recommendFromSeeds
+import org.sunsetware.phocid.data.recommendationOptions
 import org.sunsetware.phocid.data.restorePlayerState
 import org.sunsetware.phocid.data.search
 import org.sunsetware.phocid.data.transformMediaSessionCallbackItems
@@ -314,6 +315,8 @@ class PlaybackService : MediaLibraryService() {
                                 useNegativeFeedback =
                                     GlobalData.preferences.value
                                         .recommendationFeedbackEnabled,
+                                options =
+                                    GlobalData.preferences.value.recommendationOptions(),
                             )
                         }
                         .filter { it.id !in queueIds }

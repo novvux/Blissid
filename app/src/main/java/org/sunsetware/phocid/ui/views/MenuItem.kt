@@ -35,6 +35,7 @@ import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.albumKey
 import org.sunsetware.phocid.data.playlistShortcut
 import org.sunsetware.phocid.data.recommend
+import org.sunsetware.phocid.data.recommendationOptions
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.ui.views.library.LibraryTrackClickAction
@@ -189,6 +190,7 @@ fun trackMenuItems(
                                     now = System.currentTimeMillis(),
                                     useNegativeFeedback =
                                         preferences.recommendationFeedbackEnabled,
+                                    options = preferences.recommendationOptions(),
                                 )
                             }
                         if (recommendations.isEmpty()) {

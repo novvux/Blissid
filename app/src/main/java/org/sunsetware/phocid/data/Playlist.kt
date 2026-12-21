@@ -98,7 +98,48 @@ enum class SpecialPlaylist(
         Icons.AutoMirrored.Outlined.QueueMusic,
         Color(0xff7f9cf5),
     ),
+    MOOD_1(
+        UUID.fromString("00000000-0000-8000-8000-000000000003"),
+        R.string.playlist_special_mood_1,
+        3,
+        Icons.AutoMirrored.Outlined.QueueMusic,
+        Color(0xfff5a97f),
+    ),
+    MOOD_2(
+        UUID.fromString("00000000-0000-8000-8000-000000000004"),
+        R.string.playlist_special_mood_2,
+        4,
+        Icons.AutoMirrored.Outlined.QueueMusic,
+        Color(0xffa6da95),
+    ),
+    MOOD_3(
+        UUID.fromString("00000000-0000-8000-8000-000000000005"),
+        R.string.playlist_special_mood_3,
+        5,
+        Icons.AutoMirrored.Outlined.QueueMusic,
+        Color(0xff8aadf4),
+    ),
+    MOOD_4(
+        UUID.fromString("00000000-0000-8000-8000-000000000006"),
+        R.string.playlist_special_mood_4,
+        6,
+        Icons.AutoMirrored.Outlined.QueueMusic,
+        Color(0xffc6a0f6),
+    ),
 }
+
+val MoodPlaylists =
+    listOf(
+        SpecialPlaylist.MOOD_1,
+        SpecialPlaylist.MOOD_2,
+        SpecialPlaylist.MOOD_3,
+        SpecialPlaylist.MOOD_4,
+    )
+private val MoodPlaylistKeys = MoodPlaylists.map { it.key }.toSet()
+
+/** Daily-type playlists are regenerated periodically and can be restocked on demand. */
+val SpecialPlaylist?.isDailyPlaylist: Boolean
+    get() = this == SpecialPlaylist.DAILY_MIX || MoodPlaylists.any { it == this }
 
 val SpecialPlaylistLookup = SpecialPlaylist.entries.associateBy { it.key }
 
@@ -122,6 +163,7 @@ class PlaylistManager(
     private lateinit var saveManager: SaveManager<Map<String, Playlist>>
     private lateinit var syncJob: Job
     private lateinit var dailyMixJob: Job
+    private lateinit var moodMixJob: Job
     private lateinit var recentJob: Job
     private lateinit var shortcutJob: Job
 
@@ -152,11 +194,18 @@ class PlaylistManager(
                     libraryIndex.tracks.values.associateBy { it.path }
                 },
                 preferences.map(coroutineScope) {
-                    it.blissAnalysisEnabled && it.dailyMixEnabled
+                    Pair(
+                        it.blissAnalysisEnabled && it.dailyMixEnabled,
+                        it.blissAnalysisEnabled && it.recommendationMoodPlaylistsEnabled,
+                    )
                 },
-            ) { playlists, trackIndex, dailyMixEnabled ->
+            ) { playlists, trackIndex, enabled ->
+                val (dailyMixEnabled, moodPlaylistsEnabled) = enabled
                 playlists
-                    .filterKeys { dailyMixEnabled || it != SpecialPlaylist.DAILY_MIX.key }
+                    .filterKeys {
+                        (dailyMixEnabled || it != SpecialPlaylist.DAILY_MIX.key) &&
+                            (moodPlaylistsEnabled || it !in MoodPlaylistKeys)
+                    }
                     .mapValues {
                         it.value.realize(SpecialPlaylistLookup[it.key], trackIndex)
                     }
@@ -176,6 +225,7 @@ class PlaylistManager(
         }
 
         dailyMixJob = coroutineScope.launch {
+            var lastRestockToken = preferences.value.dailyMixRestockToken
             combine(
                     preferences,
                     libraryIndex,
@@ -187,6 +237,7 @@ class PlaylistManager(
                         epochDay = LocalDate.now().toEpochDay(),
                         restockToken = p.dailyMixRestockToken,
                         metric = p.radioMetric,
+                        options = p.recommendationOptions(),
                         count = p.radioCount,
                         favoritesDigest = favoritesDigest(),
                         // Do not rebuild the mix after every analysis flush. The mix is
@@ -198,7 +249,11 @@ class PlaylistManager(
                     )
                 }
                 .distinctUntilChanged()
-                .debounce(DAILY_MIX_DEBOUNCE_MILLIS)
+                .debounce { key ->
+                    val immediate = key.restockToken != lastRestockToken
+                    lastRestockToken = key.restockToken
+                    if (immediate) 0L else DAILY_MIX_DEBOUNCE_MILLIS
+                }
                 .collect { key ->
                     if (!key.enabled) {
                         updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
@@ -239,6 +294,7 @@ class PlaylistManager(
                                 now = now,
                                 useNegativeFeedback =
                                     preferences.value.recommendationFeedbackEnabled,
+                                options = key.options,
                             )
                     val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
                     updatePlaylist(SpecialPlaylist.DAILY_MIX.key, setSyncPending = false) {
@@ -246,6 +302,35 @@ class PlaylistManager(
                             entries = paths.map { path -> PlaylistEntry(UUID.randomUUID(), path) },
                         )
                     }
+                }
+        }
+        moodMixJob = coroutineScope.launch {
+            var lastRestockToken = preferences.value.dailyMixRestockToken
+            combine(
+                    preferences,
+                    libraryIndex,
+                    analysisIndex,
+                    analysisProgress.map { it != null }.distinctUntilChanged(),
+                ) { p, library, ai, analysisActive ->
+                    MoodMixRoundKey(
+                        enabled = p.blissAnalysisEnabled && p.recommendationMoodPlaylistsEnabled,
+                        epochDay = LocalDate.now().toEpochDay(),
+                        restockToken = p.dailyMixRestockToken,
+                        trackCount = library.tracks.size,
+                        analyzedCount = ai.entries.size,
+                        count = p.radioCount,
+                        analysisActive = analysisActive,
+                    )
+                }
+                .distinctUntilChanged()
+                .debounce { key ->
+                    val immediate = key.restockToken != lastRestockToken
+                    lastRestockToken = key.restockToken
+                    if (immediate) 0L else DAILY_MIX_DEBOUNCE_MILLIS
+                }
+                .collect { key ->
+                    if (!key.enabled || key.analysisActive) return@collect
+                    updateMoodPlaylists(key.count, key.epochDay, key.restockToken)
                 }
         }
         recentJob = coroutineScope.launch {
@@ -343,6 +428,7 @@ class PlaylistManager(
         shortcutJob.cancel()
         recentJob.cancel()
         dailyMixJob.cancel()
+        moodMixJob.cancel()
     }
 
     fun updatePlaylist(
@@ -573,11 +659,79 @@ class PlaylistManager(
         val epochDay: Long,
         val restockToken: Int,
         val metric: RecommendationMetric,
+        val options: RecommendationOptions,
         val count: Int,
         val favoritesDigest: String,
         val analyzedCount: Int,
         val analysisActive: Boolean,
     )
+
+    private data class MoodMixRoundKey(
+        val enabled: Boolean,
+        val epochDay: Long,
+        val restockToken: Int,
+        val trackCount: Int,
+        val analyzedCount: Int,
+        val count: Int,
+        val analysisActive: Boolean,
+    )
+
+    /**
+     * Rebuilds the mood playlists: k-means over the analyzed library, one playlist per cluster,
+     * ordered from the cluster centroid outwards. The epoch/restock seed gives them the same daily
+     * rotation behavior as the Daily mix, and clustering runs off the main thread.
+     */
+    private suspend fun updateMoodPlaylists(count: Int, epochDay: Long, restockToken: Int) {
+        val moods =
+            withContext(Dispatchers.Default) {
+                clusterTracksByMood(
+                    libraryIndex.value.tracks.values,
+                    analysisIndex.value,
+                    MoodPlaylists.size,
+                    Random(epochDay * 31 + restockToken),
+                )
+            }
+        for ((index, special) in MoodPlaylists.withIndex()) {
+            val moodTracks = moods.getOrNull(index).orEmpty()
+            val label = moodLabel(index, moodTracks)
+            val tracks = moodTracks.take(count)
+            updatePlaylist(special.key, setSyncPending = false) { playlist ->
+                playlist.copy(
+                    name = label,
+                    entries = tracks.map { PlaylistEntry(UUID.randomUUID(), it.path) },
+                )
+            }
+        }
+    }
+
+    /** A human-readable mood name from the cluster's dominant genres, then artist, then index. */
+    private fun moodLabel(index: Int, tracks: List<Track>): String {
+        val genres =
+            tracks
+                .flatMap { it.genres }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key },
+                )
+                .take(2)
+                .map { it.key }
+        if (genres.isNotEmpty()) {
+            return Strings[R.string.playlist_mood_label].icuFormat(genres.joinToString(" · "))
+        }
+        val artist =
+            tracks
+                .mapNotNull { it.artists.firstOrNull() }
+                .groupingBy { it }
+                .eachCount()
+                .maxByOrNull { it.value }
+                ?.key
+        if (artist != null) {
+            return Strings[R.string.playlist_mood_label].icuFormat(artist)
+        }
+        return Strings[MoodPlaylists[index].titleId]
+    }
 
     private fun favoritesDigest(): String {
         return playlists.value[SpecialPlaylist.FAVORITES.key]
@@ -637,11 +791,8 @@ class PlaylistManager(
                 )
             }
 
-        return selectClusterBalancedSeeds(
-            weighted,
-            DAILY_MIX_SEED_COUNT,
-            Random(dailyMixSeed(epochDay, restockToken)),
-        )
+        val rng = Random(dailyMixSeed(epochDay, restockToken))
+        return weightedSample(weighted, DAILY_MIX_SEED_COUNT, rng)
     }
 
     fun toggleFavorite(track: Track) {
@@ -714,7 +865,16 @@ data class RealizedPlaylist(
     val lastModified: Long,
 ) : Searchable, Sortable {
     val displayName
-        get() = specialType?.titleId?.let { Strings[it] } ?: customName
+        get() =
+            if (
+                customName.isNotEmpty() &&
+                    specialType != null &&
+                    MoodPlaylists.any { it == specialType }
+            ) {
+                customName
+            } else {
+                specialType?.titleId?.let { Strings[it] } ?: customName
+            }
 
     val validTracks = entries.mapNotNull { it.track }
     val invalidCount = entries.count { it.track == null }

@@ -14,14 +14,15 @@ import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.RecommendationMetric
-import org.sunsetware.phocid.data.SeedCandidate
+import org.sunsetware.phocid.data.RecommendationOptions
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.TrackListeningStats
 import org.sunsetware.phocid.data.UnfilteredTrackIndex
+import org.sunsetware.phocid.data.clusterTracksByMood
 import org.sunsetware.phocid.data.normalize
 import org.sunsetware.phocid.data.recommend
 import org.sunsetware.phocid.data.recommendFromSeeds
-import org.sunsetware.phocid.data.selectClusterBalancedSeeds
+import org.sunsetware.phocid.data.recommendationOptions
 import org.sunsetware.phocid.data.trainLogisticWeights
 import org.sunsetware.phocid.data.ucbExplorationBonus
 
@@ -256,7 +257,13 @@ class RecommendationsTest {
                 2L to AnalysisEntry(2, 1, features(1.0)),
                 3L to AnalysisEntry(3, 1, features(1.0)),
             )
-        val result = recommend(seed, index, AnalysisIndex(entries))
+        val result =
+            recommend(
+                seed,
+                index,
+                AnalysisIndex(entries),
+                options = RecommendationOptions(useMmr = true),
+            )
         assertThat(result.map { it.id }).containsExactly(1L, 3L, 2L)
     }
 
@@ -344,6 +351,23 @@ class RecommendationsTest {
     }
 
     @Test
+    fun experimentalAlgorithms_AreOffByDefaultAndFollowPreferences() {
+        val defaults = Preferences()
+        assertThat(defaults.recommendationMmrEnabled).isFalse()
+        assertThat(defaults.recommendationUcbEnabled).isFalse()
+        assertThat(defaults.recommendationMoodPlaylistsEnabled).isFalse()
+
+        val enabled =
+            defaults.copy(
+                recommendationMmrEnabled = true,
+                recommendationUcbEnabled = true,
+                recommendationMoodPlaylistsEnabled = true,
+            )
+        assertThat(enabled.recommendationOptions())
+            .isEqualTo(RecommendationOptions(useMmr = true, useUcb = true))
+    }
+
+    @Test
     fun recommend_observedTransition_IsPreferred() {
         val seed = track(1)
         val other = track(2)
@@ -405,39 +429,23 @@ class RecommendationsTest {
     }
 
     @Test
-    fun recommend_randomWalkGivesCreditToIndirectTransitions() {
-        val seed = track(1)
-        val direct = track(2)
-        val indirect = track(3)
-        val unrelated = track(4)
-        // unrelated is listed before indirect, so a zero-transition tie would keep it ahead.
-        val index = libraryIndex(listOf(seed, direct, unrelated, indirect))
-        val entries = (1L..4L).associateWith { AnalysisEntry(it, 1, features(1.0)) }
-        val history = ListeningHistory().recordTransition(1L, 2L).recordTransition(2L, 3L)
+    fun clusterTracksByMood_GroupsSeparatedMoods() {
+        val tracks = (1L..30L).map { track(it) }
+        val centers = listOf(0.0 to 0.0, 10.0 to 0.0, 0.0 to 10.0)
+        val entries = tracks.associate { t ->
+            val cluster = ((t.id - 1) / 10).toInt()
+            val (x, y) = centers[cluster]
+            val offset = (t.id % 10) * 0.01
+            t.id to AnalysisEntry(t.id, 1, features(x + offset, y + offset))
+        }
 
-        val result = recommend(seed, index, AnalysisIndex(entries), history = history)
+        val moods = clusterTracksByMood(tracks, AnalysisIndex(entries), 3, Random(42))
 
-        // Direct affinity alone gives 2 > {3, 4}; the walk gives 2 > 3 > 4.
-        assertThat(result.map { it.id }).containsExactly(1L, 2L, 3L, 4L)
-    }
-
-    @Test
-    fun clusterBalancedSeeds_CoverDifferentMoods() {
-        val candidates =
-            listOf(
-                SeedCandidate(track(1), 1.0, features(0.0, 0.0)),
-                SeedCandidate(track(2), 1.0, features(0.1, 0.0)),
-                SeedCandidate(track(3), 1.0, features(0.2, 0.0)),
-                SeedCandidate(track(4), 1.0, features(10.0, 10.0)),
-                SeedCandidate(track(5), 1.0, features(10.1, 10.0)),
-                SeedCandidate(track(6), 1.0, features(10.2, 10.0)),
-            )
-
-        val seeds = selectClusterBalancedSeeds(candidates, 2, Random(42))
-
-        assertThat(seeds).hasSize(2)
-        assertThat(seeds.count { it.id <= 3 }).isEqualTo(1)
-        assertThat(seeds.count { it.id >= 4 }).isEqualTo(1)
+        assertThat(moods).hasSize(3)
+        assertThat(moods.map { it.size }).containsOnly(10)
+        for (mood in moods) {
+            assertThat(mood.map { ((it.id - 1) / 10).toInt() }.distinct()).hasSize(1)
+        }
     }
 
     @Test
@@ -454,6 +462,127 @@ class RecommendationsTest {
         assertThat(unseen).isGreaterThan(skipped)
         assertThat(skipped).isGreaterThan(played)
         assertThat(ucbExplorationBonus(null, totalAttempts)).isEqualTo(unseen)
+    }
+
+    @Test
+    fun everyMetric_IsDeterministicForTheSameInputs() {
+        val tracks =
+            (1L..20L).map { id ->
+                track(id, listOf("Artist ${id % 4}"), listOf("Genre ${id % 3}"))
+            }
+        val index = libraryIndex(tracks)
+        val entries = tracks.associate { t ->
+            t.id to
+                AnalysisEntry(
+                    t.id,
+                    1,
+                    features((t.id % 5) * 1.0, (t.id % 7) * 0.5, t.id * 0.1),
+                )
+        }
+        val history =
+            ListeningHistory()
+                .recordTransition(1L, 2L)
+                .recordTransition(1L, 3L)
+                .recordTransition(2L, 4L)
+                .recordPlay(5L, 1_000L)
+                .recordSkip(6L, 2_000L)
+
+        for (metric in RecommendationMetric.entries) {
+            val first =
+                recommend(
+                    tracks.first(),
+                    index,
+                    AnalysisIndex(entries),
+                    count = 10,
+                    metric = metric,
+                    history = history,
+                    now = 50_000L,
+                )
+            val second =
+                recommend(
+                    tracks.first(),
+                    index,
+                    AnalysisIndex(entries),
+                    count = 10,
+                    metric = metric,
+                    history = history,
+                    now = 50_000L,
+                )
+            assertThat(second.map { it.id })
+                .describedAs("metric $metric")
+                .isEqualTo(first.map { it.id })
+        }
+    }
+
+    @Test
+    fun everyMetric_ReturnsSeedFirstAndNoDuplicates() {
+        val tracks = (1L..12L).map { track(it) }
+        val index = libraryIndex(tracks)
+        val entries = tracks.associate { t -> t.id to AnalysisEntry(t.id, 1, features(t.id * 1.0)) }
+
+        for (metric in RecommendationMetric.entries) {
+            val result =
+                recommend(
+                    tracks.first(),
+                    index,
+                    AnalysisIndex(entries),
+                    count = 50,
+                    metric = metric,
+                )
+            assertThat(result.first().id).describedAs("metric $metric").isEqualTo(1L)
+            assertThat(result.map { it.id }).describedAs("metric $metric").doesNotHaveDuplicates()
+            assertThat(result).describedAs("metric $metric").hasSize(tracks.size)
+        }
+    }
+
+    @Test
+    fun everyMetric_RecoversSyntheticMoodClusters() {
+        // Three well-separated moods; a good content metric should mostly stay in the seed's.
+        val clusterCenters = listOf(0.0 to 0.0, 8.0 to 0.0, 0.0 to 8.0)
+        val tracks =
+            (0 until 30).map { i ->
+                val cluster = i / 10
+                track(
+                    1L + i,
+                    listOf("Artist $i"),
+                    listOf("Genre $cluster"),
+                )
+            }
+        val index = libraryIndex(tracks)
+        val entries =
+            tracks.withIndex().associate { (i, t) ->
+                val cluster = i / 10
+                val (centerX, centerY) = clusterCenters[cluster]
+                val offset = (i % 10) * 0.05
+                t.id to AnalysisEntry(t.id, 1, features(centerX + offset, centerY + offset))
+            }
+
+        for (metric in RecommendationMetric.entries) {
+            val result =
+                recommend(
+                    tracks.first(),
+                    index,
+                    AnalysisIndex(entries),
+                    count = 9,
+                    metric = metric,
+                )
+            val sameCluster = result.drop(1).count { it.id <= 10L }
+            assertThat(sameCluster).describedAs("metric $metric").isGreaterThanOrEqualTo(7)
+        }
+    }
+
+    @Test
+    fun clusterTracksByMood_IsDeterministicForTheSameRandomSeed() {
+        val tracks = (1L..12L).map { track(it) }
+        val entries = tracks.associate { t ->
+            t.id to AnalysisEntry(t.id, 1, features(t.id / 3.0, t.id % 3 * 1.0))
+        }
+
+        val first = clusterTracksByMood(tracks, AnalysisIndex(entries), 4, Random(7))
+        val second = clusterTracksByMood(tracks, AnalysisIndex(entries), 4, Random(7))
+
+        assertThat(second.map { mood -> mood.map { it.id } })
+            .isEqualTo(first.map { mood -> mood.map { it.id } })
     }
 
     @Test

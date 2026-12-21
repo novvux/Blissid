@@ -9,5 +9,6 @@ Move and test disabling recommendations
 Add russian translation to readme
 Transition to line with synced lyrics
 Start radio from playlist
+(DONE) Restock button on daily playlist
 
 *Maybe* Add support for skins

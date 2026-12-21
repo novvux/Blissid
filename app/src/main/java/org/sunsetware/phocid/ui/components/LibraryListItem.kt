@@ -244,16 +244,22 @@ inline fun LibraryListItemCompactCard(
 }
 
 @Composable
-fun LibraryListHeader(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    Box(
+fun LibraryListHeader(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(56.dp)
                 .let { if (onClick != null) it.clickable(onClick = onClick) else it }
                 .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterStart,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = Typography.labelMedium)
+        Text(text, style = Typography.labelMedium, modifier = Modifier.weight(1f))
+        actions()
     }
 }

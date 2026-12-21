@@ -68,6 +68,23 @@ private class RecommendationVector(val values: FloatArray, val normSqrt: Double)
     }
 }
 
+/**
+ * Switches for the individual ranking stages. The experimental stages default to off; the offline
+ * evaluation flips them one at a time to measure each algorithm's marginal contribution.
+ */
+data class RecommendationOptions(
+    val useMmr: Boolean = false,
+    val useUcb: Boolean = false,
+    val useLearnedRanker: Boolean = true,
+)
+
+fun Preferences.recommendationOptions(): RecommendationOptions {
+    return RecommendationOptions(
+        useMmr = recommendationMmrEnabled,
+        useUcb = recommendationUcbEnabled,
+    )
+}
+
 fun normalize(entries: List<AnalysisEntry>): Map<Long, List<Float>> {
     return normalizeVectors(entries).mapValues { it.value.toList() }
 }
@@ -125,6 +142,7 @@ fun recommend(
     history: ListeningHistory = ListeningHistory(),
     now: Long = System.currentTimeMillis(),
     useNegativeFeedback: Boolean = false,
+    options: RecommendationOptions = RecommendationOptions(),
 ): List<Track> {
     if (analysisIndex.entries[seed.id]?.features == null) return emptyList()
     val candidates =
@@ -139,16 +157,20 @@ fun recommend(
     val seedEntry = analysisIndex.entries.getValue(seed.id)
     val seedVector = space.vectorFor(seed.id, checkNotNull(seedEntry.features))
     val rankingWeights =
-        learnRankingWeights(
-            history,
-            libraryIndex,
-            analysisIndex,
-            space,
-            metric,
-            useNegativeFeedback,
-        )
+        if (options.useLearnedRanker) {
+            learnRankingWeights(
+                history,
+                libraryIndex,
+                analysisIndex,
+                space,
+                metric,
+                useNegativeFeedback,
+            )
+        } else {
+            null
+        }
     val totalAttempts = history.entries.values.sumOf { it.playCount + it.skipCount } + 1
-    val transitionScores = randomWalkWithRestart(history, listOf(seed.id))
+    val transitionScores = transitionAffinityScores(history, listOf(seed.id))
     val scored = candidates.map { track ->
         val features = checkNotNull(analysisIndex.entries.getValue(track.id).features)
         val candidateVector = space.vectorFor(track.id, features)
@@ -162,20 +184,31 @@ fun recommend(
                 rankingWeights?.let {
                     rankScore(it, rankingFeatures(seed, track, trackDistance, stats))
                 } ?: 0.0,
-            explorationScore = ucbExplorationBonus(stats, totalAttempts),
+            explorationScore =
+                if (options.useUcb) ucbExplorationBonus(stats, totalAttempts) else 0.0,
             albumKey = track.albumKey,
             listeningStats = stats,
         )
     }
     return listOf(seed) +
-        rerankDiverse(
-            scored = scored,
-            count = count,
-            maxTracksPerArtist = null,
-            contextTracks = listOf(seed),
-            now = now,
-            useNegativeFeedback = useNegativeFeedback,
-        )
+        if (options.useMmr) {
+            rerankDiverse(
+                scored = scored,
+                count = count,
+                maxTracksPerArtist = null,
+                contextTracks = listOf(seed),
+                now = now,
+                useNegativeFeedback = useNegativeFeedback,
+            )
+        } else {
+            rerankByRelevance(
+                scored = scored,
+                count = count,
+                maxTracksPerArtist = null,
+                now = now,
+                useNegativeFeedback = useNegativeFeedback,
+            )
+        }
 }
 
 /**
@@ -193,6 +226,7 @@ fun recommendFromSeeds(
     history: ListeningHistory = ListeningHistory(),
     now: Long = System.currentTimeMillis(),
     useNegativeFeedback: Boolean = false,
+    options: RecommendationOptions = RecommendationOptions(),
 ): List<Track> {
     if (seeds.isEmpty()) return emptyList()
     val validSeeds = seeds.filter { analysisIndex.entries[it.id]?.features != null }
@@ -211,16 +245,20 @@ fun recommendFromSeeds(
         space.vectorFor(seed.id, features)
     }
     val rankingWeights =
-        learnRankingWeights(
-            history,
-            libraryIndex,
-            analysisIndex,
-            space,
-            metric,
-            useNegativeFeedback,
-        )
+        if (options.useLearnedRanker) {
+            learnRankingWeights(
+                history,
+                libraryIndex,
+                analysisIndex,
+                space,
+                metric,
+                useNegativeFeedback,
+            )
+        } else {
+            null
+        }
     val totalAttempts = history.entries.values.sumOf { it.playCount + it.skipCount } + 1
-    val transitionScores = randomWalkWithRestart(history, validSeeds.map { it.id })
+    val transitionScores = transitionAffinityScores(history, validSeeds.map { it.id })
     val scored = candidates.map { candidate ->
         val features = checkNotNull(analysisIndex.entries.getValue(candidate.id).features)
         val candidateVector = space.vectorFor(candidate.id, features)
@@ -251,19 +289,30 @@ fun recommendFromSeeds(
                 } else {
                     0.0
                 },
-            explorationScore = ucbExplorationBonus(stats, totalAttempts),
+            explorationScore =
+                if (options.useUcb) ucbExplorationBonus(stats, totalAttempts) else 0.0,
             albumKey = candidate.albumKey,
             listeningStats = stats,
         )
     }
-    return rerankDiverse(
-        scored = scored,
-        count = count,
-        maxTracksPerArtist = maxTracksPerArtist,
-        contextTracks = validSeeds,
-        now = now,
-        useNegativeFeedback = useNegativeFeedback,
-    )
+    return if (options.useMmr) {
+        rerankDiverse(
+            scored = scored,
+            count = count,
+            maxTracksPerArtist = maxTracksPerArtist,
+            contextTracks = validSeeds,
+            now = now,
+            useNegativeFeedback = useNegativeFeedback,
+        )
+    } else {
+        rerankByRelevance(
+            scored = scored,
+            count = count,
+            maxTracksPerArtist = maxTracksPerArtist,
+            now = now,
+            useNegativeFeedback = useNegativeFeedback,
+        )
+    }
 }
 
 // --- Mood clustering and Daily mix seed selection ---------------------------
@@ -272,54 +321,62 @@ fun recommendFromSeeds(
 data class SeedCandidate(val track: Track, val weight: Double, val features: List<Float>?)
 
 /**
- * k-means++ over the candidates' normalized feature vectors, followed by one weighted pick per
- * cluster. This keeps Daily mix seeds spread across moods instead of possibly drawing four very
- * similar tracks. Falls back to plain weighted sampling when there are not enough analyzed
- * candidates.
+ * Groups [tracks] into [clusterCount] mood clusters with k-means++ over their normalized analysis
+ * features. Each list is ordered from the cluster centroid outwards, so the beginning of a mood
+ * playlist is its most representative part. Empty clusters are omitted.
  */
-fun selectClusterBalancedSeeds(
-    candidates: List<SeedCandidate>,
-    count: Int,
-    random: Random,
-): List<Track> {
-    if (candidates.isEmpty() || count <= 0) return emptyList()
-    val analyzed = candidates.filter { it.features != null }
-    if (analyzed.size < count || analyzed.size < 2) {
-        return weightedSample(candidates, count, random)
+fun clusterTracksByMood(
+    tracks: Collection<Track>,
+    analysisIndex: AnalysisIndex,
+    clusterCount: Int,
+    random: Random = Random(0),
+): List<List<Track>> {
+    if (clusterCount <= 0) return emptyList()
+    val analyzed = tracks.filter { analysisIndex.entries[it.id]?.features != null }
+    if (analyzed.isEmpty()) return emptyList()
+    val normalized =
+        normalize(
+            analyzed.map {
+                AnalysisEntry(it.id, 0L, analysisIndex.entries.getValue(it.id).features)
+            },
+        )
+    val tracksById = analyzed.associateBy { it.id }
+    val points = analyzed.mapNotNull { track ->
+        normalized[track.id]?.let { track.id to it.toFloatArray() }
     }
-    val normalized = normalize(analyzed.map { AnalysisEntry(it.track.id, 0L, it.features) })
-    val points = analyzed.mapNotNull { candidate ->
-        normalized[candidate.track.id]?.let { candidate.track.id to it.toFloatArray() }
-    }
-    if (points.size < count) return weightedSample(candidates, count, random)
+    if (points.isEmpty()) return emptyList()
 
-    val assignments = kMeansPlusPlus(points, count, random, iterations = 10)
-    val clusters = LinkedHashMap<Int, MutableList<SeedCandidate>>()
-    for (candidate in analyzed) {
-        val cluster = assignments[candidate.track.id] ?: continue
-        clusters.getOrPut(cluster) { mutableListOf() }.add(candidate)
+    val k = minOf(clusterCount, points.size)
+    val assignments = kMeansPlusPlus(points, k, random, iterations = 15)
+    val dimension = points.first().second.size
+    val sums = Array(k) { DoubleArray(dimension) }
+    val counts = IntArray(k)
+    val pointById = points.toMap()
+    for ((id, cluster) in assignments) {
+        val vector = pointById[id] ?: continue
+        counts[cluster]++
+        for (index in 0 until minOf(dimension, vector.size)) {
+            sums[cluster][index] += vector[index]
+        }
     }
+    val centroids =
+        Array(k) { cluster ->
+            FloatArray(dimension) { index ->
+                if (counts[cluster] == 0) 0f else (sums[cluster][index] / counts[cluster]).toFloat()
+            }
+        }
 
-    val selected = mutableListOf<Track>()
-    val selectedIds = HashSet<Long>()
-    for (cluster in clusters.keys.sorted()) {
-        val pick = weightedSample(clusters.getValue(cluster), 1, random).singleOrNull() ?: continue
-        if (selectedIds.add(pick.id)) selected += pick
-        if (selected.size >= count) break
+    return (0 until k).mapNotNull { cluster ->
+        val members = assignments.filterValues { it == cluster }.keys
+        if (members.isEmpty()) return@mapNotNull null
+        members
+            .sortedBy { squaredDistance(pointById.getValue(it), centroids[cluster]) }
+            .mapNotNull { tracksById[it] }
     }
-    if (selected.size < count) {
-        selected +=
-            weightedSample(
-                candidates.filter { it.track.id !in selectedIds },
-                count - selected.size,
-                random,
-            )
-    }
-    return selected.take(count)
 }
 
 /** Weighted sampling without replacement, used by the Daily mix seed picker. */
-private fun weightedSample(
+internal fun weightedSample(
     candidates: List<SeedCandidate>,
     count: Int,
     random: Random,
@@ -803,56 +860,23 @@ private fun isRecommendable(
     return track.artists.none { it in history.bannedArtists }
 }
 
-private const val RANDOM_WALK_DAMPING = 0.85
-private const val RANDOM_WALK_ITERATIONS = 16
-
 /**
- * Random walk with restart (personalized PageRank) over the observed track-transition graph. Direct
- * neighbours get most of the mass, but it can also travel through intermediate tracks, so a track
- * that follows the seed *indirectly* still gets credit. Returns scores normalized to 0..1, or an
- * empty map when there is no transition data.
+ * Cheap one-step transition affinity: how strongly each seed's immediate successors tend to follow
+ * it, normalized to 0..1 per seed.
  */
-private fun randomWalkWithRestart(
+private fun transitionAffinityScores(
     history: ListeningHistory,
     seedIds: Collection<Long>,
 ): Map<Long, Double> {
-    if (history.transitions.isEmpty()) return emptyMap()
-    val seeds = seedIds.distinct()
-    if (seeds.isEmpty()) return emptyMap()
-    val restart = HashMap<Long, Double>()
-    val seedWeight = 1.0 / seeds.size
-    for (id in seeds) restart[id] = seedWeight
-
-    var scores: Map<Long, Double> = restart
-    repeat(RANDOM_WALK_ITERATIONS) {
-        val next = HashMap<Long, Double>()
-        var dangling = 0.0
-        for ((node, probability) in scores) {
-            val edges = history.transitions[node]
-            if (edges.isNullOrEmpty()) {
-                dangling += probability
-                continue
-            }
-            val total = edges.values.sumOf { it }.toDouble()
-            if (total <= 0.0) {
-                dangling += probability
-                continue
-            }
-            for ((target, count) in edges) {
-                next[target] =
-                    (next[target] ?: 0.0) + RANDOM_WALK_DAMPING * probability * count / total
-            }
+    val scores = HashMap<Long, Double>()
+    for (seed in seedIds) {
+        val outgoing = history.transitions[seed] ?: continue
+        val max = outgoing.values.maxOrNull()?.coerceAtLeast(1) ?: 1
+        for ((target, count) in outgoing) {
+            scores[target] = maxOf(scores[target] ?: 0.0, count.toDouble() / max)
         }
-        // Mass on nodes without outgoing edges returns to the restart distribution.
-        val restartMass = 1.0 - RANDOM_WALK_DAMPING + RANDOM_WALK_DAMPING * dangling
-        for ((id, weight) in restart) {
-            next[id] = (next[id] ?: 0.0) + restartMass * weight
-        }
-        scores = next
     }
-    val max = scores.values.maxOrNull() ?: return emptyMap()
-    if (max <= 0.0) return emptyMap()
-    return scores.mapValues { it.value / max }
+    return scores
 }
 
 private const val EXPLORATION_SCORE_WEIGHT = 0.05
@@ -992,6 +1016,46 @@ private class DiversityMetadata(
     val genreIds: IntArray,
 )
 
+/** Shared relevance used by both the MMR and relevance-only control rerankers. */
+private fun relevanceOf(track: ScoredTrack, now: Long, useNegativeFeedback: Boolean): Double {
+    return -track.distance +
+        TRANSITION_SCORE_WEIGHT * track.transitionScore +
+        LEARNED_SCORE_WEIGHT * track.learnedScore +
+        EXPLORATION_SCORE_WEIGHT * track.explorationScore -
+        personalizationPenalty(track.listeningStats, now, useNegativeFeedback)
+}
+
+/**
+ * Relevance-only control used by the offline evaluation: same artist cap, but no MMR diversity
+ * penalty. It isolates how much of the ranking quality comes from MMR.
+ */
+private fun rerankByRelevance(
+    scored: List<ScoredTrack>,
+    count: Int,
+    maxTracksPerArtist: Int?,
+    now: Long,
+    useNegativeFeedback: Boolean,
+): List<Track> {
+    val artistCounts = HashMap<String, Int>()
+    val selected = ArrayList<Track>(count)
+    for (candidate in scored.sortedByDescending { relevanceOf(it, now, useNegativeFeedback) }) {
+        if (selected.size >= count) break
+        if (
+            maxTracksPerArtist != null &&
+                candidate.track.artists.any {
+                    (artistCounts[it] ?: 0) >= maxTracksPerArtist
+                }
+        ) {
+            continue
+        }
+        for (artist in candidate.track.artists) {
+            artistCounts[artist] = (artistCounts[artist] ?: 0) + 1
+        }
+        selected += candidate.track
+    }
+    return selected
+}
+
 private const val MMR_LAMBDA = 0.7
 private const val MMR_ARTIST_WEIGHT = 0.6
 private const val MMR_ALBUM_WEIGHT = 0.3
@@ -1013,19 +1077,13 @@ private fun rerankDiverse(
     useNegativeFeedback: Boolean,
 ): List<Track> {
     if (count <= 0 || scored.isEmpty()) return emptyList()
-    fun relevance(track: ScoredTrack): Double =
-        -track.distance +
-            TRANSITION_SCORE_WEIGHT * track.transitionScore +
-            LEARNED_SCORE_WEIGHT * track.learnedScore +
-            EXPLORATION_SCORE_WEIGHT * track.explorationScore -
-            personalizationPenalty(track.listeningStats, now, useNegativeFeedback)
-    val sorted = scored.sortedByDescending { relevance(it) }
-    val minRelevance = sorted.minOf { relevance(it) }
-    val maxRelevance = sorted.maxOf { relevance(it) }
+    val sorted = scored.sortedByDescending { relevanceOf(it, now, useNegativeFeedback) }
+    val minRelevance = sorted.minOf { relevanceOf(it, now, useNegativeFeedback) }
+    val maxRelevance = sorted.maxOf { relevanceOf(it, now, useNegativeFeedback) }
     val span = (maxRelevance - minRelevance).takeIf { it > 0.0 && it.isFinite() } ?: 1.0
     val normalizedRelevance =
         DoubleArray(sorted.size) {
-            (relevance(sorted[it]) - minRelevance) / span
+            (relevanceOf(sorted[it], now, useNegativeFeedback) - minRelevance) / span
         }
 
     // Resolve artist/album/genre strings to compact integer IDs once instead of hashing strings

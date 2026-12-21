@@ -915,6 +915,25 @@ private val Recommendations =
                     preferences.copy(radioPreferDifferentArtists = new)
                 },
             ),
+            Item.Header { Strings[R.string.preferences_recommendation_algorithms] },
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_mmr] },
+                subtitle = { Strings[R.string.preferences_recommendation_mmr_subtitle] },
+                icon = Icons.Filled.ShuffleOn,
+                value = { it.recommendationMmrEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationMmrEnabled = new)
+                },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_ucb] },
+                subtitle = { Strings[R.string.preferences_recommendation_ucb_subtitle] },
+                icon = Icons.Filled.AdsClick,
+                value = { it.recommendationUcbEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationUcbEnabled = new)
+                },
+            ),
             Item.Toggle(
                 title = { Strings[R.string.preferences_recommendation_feedback] },
                 subtitle = { Strings[R.string.preferences_recommendation_feedback_subtitle] },
@@ -942,6 +961,15 @@ private val Recommendations =
                 icon = Icons.AutoMirrored.Filled.QueueMusic,
                 value = { it.dailyMixEnabled },
                 onSetValue = { preferences, new -> preferences.copy(dailyMixEnabled = new) },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_mood_playlists] },
+                subtitle = { Strings[R.string.preferences_recommendation_mood_playlists_subtitle] },
+                icon = Icons.Filled.DashboardCustomize,
+                value = { it.recommendationMoodPlaylistsEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationMoodPlaylistsEnabled = new)
+                },
             ),
             Item.Clickable(
                 title = { Strings[R.string.preferences_recommendation_daily_mix_restock] },

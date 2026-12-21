@@ -16,7 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,6 +79,7 @@ import org.sunsetware.phocid.data.SortingOption
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.albumKey
 import org.sunsetware.phocid.data.hintBy
+import org.sunsetware.phocid.data.isDailyPlaylist
 import org.sunsetware.phocid.data.searchIndices
 import org.sunsetware.phocid.data.sorted
 import org.sunsetware.phocid.data.sortedBy
@@ -1023,6 +1027,28 @@ fun LibraryScreenCollectionView(
                                         totalDuration,
                                     ),
                             ),
+                            actions = {
+                                val playlistInfo = info as? PlaylistCollectionViewInfo
+                                if (playlistInfo?.playlist?.specialType.isDailyPlaylist) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.updatePreferences {
+                                                it.copy(
+                                                    dailyMixRestockToken =
+                                                        it.dailyMixRestockToken + 1,
+                                                )
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Refresh,
+                                            Strings[
+                                                R.string
+                                                    .preferences_recommendation_daily_mix_restock],
+                                        )
+                                    }
+                                }
+                            },
                         )
                     }
                     itemsIndexed(items, { _, (item, _) -> item.info.composeKey }) {
