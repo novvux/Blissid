@@ -71,8 +71,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RoundedCorner
 import androidx.compose.material.icons.filled.SafetyDivider
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShapeLine
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.ShuffleOn
 import androidx.compose.material.icons.filled.SkipNext
@@ -134,9 +134,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.descriptors.elementNames
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.encodeToStream
 import org.apache.commons.io.FilenameUtils
 import org.sunsetware.phocid.BuildConfig
@@ -148,19 +146,22 @@ import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.ArtworkColorPreference
 import org.sunsetware.phocid.data.DarkThemePreference
 import org.sunsetware.phocid.data.DataBackup
-import org.sunsetware.phocid.data.DataBackupJson
+import org.sunsetware.phocid.data.DataJson
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.HighResArtworkPreference
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.LyricsDisplayPreference
 import org.sunsetware.phocid.data.PlayerManager
+import org.sunsetware.phocid.data.PortableRecommendations
 import org.sunsetware.phocid.data.Preferences
 import org.sunsetware.phocid.data.PreviousButtonRestartsCurrentTrack
 import org.sunsetware.phocid.data.RecommendationMetric
 import org.sunsetware.phocid.data.ShapePreference
 import org.sunsetware.phocid.data.TabStylePreference
+import org.sunsetware.phocid.data.buildPortableRecommendations
 import org.sunsetware.phocid.data.compactAnalysisIndex
+import org.sunsetware.phocid.data.integratePortableRecommendations
 import org.sunsetware.phocid.globals.GlobalData
 import org.sunsetware.phocid.globals.Strings
 import org.sunsetware.phocid.globals.format
@@ -1156,74 +1157,40 @@ private val Data =
         listOf(
             Item.Header { Strings[R.string.preferences_data_backup] },
             Item.Actions(
-                title = { Strings[R.string.preferences_data_app_settings] },
-                subtitle = { Strings[R.string.preferences_data_app_settings_subtitle] },
-                icon = Icons.Filled.Settings,
-                actions =
-                    listOf(
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_export_app_settings] },
-                            Icons.Filled.Save,
-                            { exportData(DataBackupTarget.APP_SETTINGS) },
-                        ),
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_import_app_settings] },
-                            Icons.Filled.UploadFile,
-                            { importData(DataBackupTarget.APP_SETTINGS) },
-                        ),
-                    ),
-            ),
-            Item.Actions(
-                title = { Strings[R.string.preferences_data_user_statistics] },
-                subtitle = { Strings[R.string.preferences_data_user_statistics_subtitle] },
-                icon = Icons.Filled.BarChart,
-                actions =
-                    listOf(
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_export_user_statistics] },
-                            Icons.Filled.Save,
-                            { exportData(DataBackupTarget.USER_STATISTICS) },
-                        ),
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_import_user_statistics] },
-                            Icons.Filled.UploadFile,
-                            { importData(DataBackupTarget.USER_STATISTICS) },
-                        ),
-                    ),
-            ),
-            Item.Actions(
-                title = { Strings[R.string.preferences_data_recommendation_cache] },
-                subtitle = { Strings[R.string.preferences_data_recommendation_cache_subtitle] },
-                icon = Icons.Filled.GraphicEq,
-                actions =
-                    listOf(
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_export_recommendation_cache] },
-                            Icons.Filled.Save,
-                            { exportData(DataBackupTarget.RECOMMENDATION_CACHE) },
-                        ),
-                        PreferenceAction(
-                            { Strings[R.string.preferences_data_import_recommendation_cache] },
-                            Icons.Filled.UploadFile,
-                            { importData(DataBackupTarget.RECOMMENDATION_CACHE) },
-                        ),
-                    ),
-            ),
-            Item.Actions(
-                title = { Strings[R.string.preferences_data_all] },
-                subtitle = { Strings[R.string.preferences_data_all_subtitle] },
+                title = { Strings[R.string.preferences_data_full_backup] },
+                subtitle = { Strings[R.string.preferences_data_full_backup_subtitle] },
                 icon = Icons.Filled.AllInbox,
                 actions =
                     listOf(
                         PreferenceAction(
-                            { Strings[R.string.preferences_data_export_all] },
+                            { Strings[R.string.preferences_data_export_full_backup] },
                             Icons.Filled.Save,
-                            { exportData(DataBackupTarget.EVERYTHING) },
+                            { exportData() },
                         ),
                         PreferenceAction(
-                            { Strings[R.string.preferences_data_import_all] },
+                            { Strings[R.string.preferences_data_import_full_backup] },
                             Icons.Filled.UploadFile,
-                            { importData(DataBackupTarget.EVERYTHING) },
+                            { importData() },
+                        ),
+                    ),
+            ),
+            Item.Actions(
+                title = { Strings[R.string.preferences_data_portable_recommendations] },
+                subtitle = {
+                    Strings[R.string.preferences_data_portable_recommendations_subtitle]
+                },
+                icon = Icons.Filled.Share,
+                actions =
+                    listOf(
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_export_portable_recommendations] },
+                            Icons.Filled.Save,
+                            { exportPortableRecommendations() },
+                        ),
+                        PreferenceAction(
+                            { Strings[R.string.preferences_data_import_portable_recommendations] },
+                            Icons.Filled.UploadFile,
+                            { importPortableRecommendations() },
                         ),
                     ),
             ),
@@ -1353,37 +1320,23 @@ private fun PreferencesScreenContext.dumpLogcat() {
     }
 }
 
-private enum class DataBackupTarget(val fileLabel: String) {
-    APP_SETTINGS("app-settings"),
-    USER_STATISTICS("user-statistics"),
-    RECOMMENDATION_CACHE("recommendation-cache"),
-    EVERYTHING("data"),
-}
-
-private fun PreferencesScreenContext.exportData(target: DataBackupTarget) {
+private fun PreferencesScreenContext.exportData() {
     val date =
         SimpleDateFormat.getInstanceForSkeleton("yyyy-MM-dd", Locale.ROOT)
             .format(LocalDateTime.now())
     val backup =
-        when (target) {
-            DataBackupTarget.APP_SETTINGS -> DataBackup(appSettings = preferences)
-            DataBackupTarget.USER_STATISTICS -> DataBackup(userStatistics = listeningHistory)
-            DataBackupTarget.RECOMMENDATION_CACHE -> DataBackup(recommendationCache = analysisIndex)
-            DataBackupTarget.EVERYTHING ->
-                DataBackup(
-                    appSettings = preferences,
-                    userStatistics = listeningHistory,
-                    recommendationCache = analysisIndex,
-                )
-        }
-    uiManager.intentLauncher.get()?.createJsonDocument("blissid-${target.fileLabel}-$date.json") {
-        uri ->
+        DataBackup(
+            appSettings = preferences,
+            userStatistics = listeningHistory,
+            recommendationCache = analysisIndex,
+        )
+    uiManager.intentLauncher.get()?.createJsonDocument("blissid-data-$date.json") { uri ->
         if (uri == null) return@createJsonDocument
         try {
             val stream =
                 context.contentResolver.openOutputStream(uri)
                     ?: throw IllegalStateException("Can't open output stream")
-            stream.use { DataBackupJson.encodeToStream(backup, it) }
+            stream.use { DataJson.encodeToStream(backup, it) }
             uiManager.toast(Strings[R.string.toast_data_export_success])
         } catch (ex: Exception) {
             Log.e("Phocid", "Error exporting data", ex)
@@ -1392,7 +1345,7 @@ private fun PreferencesScreenContext.exportData(target: DataBackupTarget) {
     }
 }
 
-private fun PreferencesScreenContext.importData(target: DataBackupTarget) {
+private fun PreferencesScreenContext.importData() {
     uiManager.intentLauncher.get()?.openJsonDocument { uri ->
         if (uri == null) return@openJsonDocument
         try {
@@ -1400,8 +1353,8 @@ private fun PreferencesScreenContext.importData(target: DataBackupTarget) {
                 context.contentResolver.openInputStream(uri)?.use {
                     it.readBytes().decodeToString()
                 } ?: throw IllegalStateException("Can't open input stream")
-            val backup = parseDataBackup(target, text)
-            if (backup == null || !applyDataBackup(target, backup)) {
+            val backup = DataJson.decodeFromString<DataBackup>(text)
+            if (!applyDataBackup(backup)) {
                 uiManager.toast(Strings[R.string.toast_data_import_empty])
                 return@openJsonDocument
             }
@@ -1413,72 +1366,86 @@ private fun PreferencesScreenContext.importData(target: DataBackupTarget) {
     }
 }
 
-private fun parseDataBackup(target: DataBackupTarget, text: String): DataBackup? {
-    val element =
-        runCatching { DataBackupJson.parseToJsonElement(text) }.getOrNull() as? JsonObject
-            ?: return null
-    val backupFields = DataBackup.serializer().descriptor.elementNames.toSet()
-    if (element.keys.any { it in backupFields }) {
-        val backup = runCatching {
-            DataBackupJson.decodeFromJsonElement(DataBackup.serializer(), element)
+private fun PreferencesScreenContext.applyDataBackup(backup: DataBackup): Boolean {
+    var applied = false
+    backup.appSettings?.let { imported ->
+        updatePreferences { imported.upgrade() }
+        applied = true
+    }
+    backup.userStatistics?.let { imported ->
+        GlobalData.listeningHistory.update { imported }
+        applied = true
+    }
+    backup.recommendationCache?.let { imported ->
+        GlobalData.analysisIndex.update { imported }
+        coroutineScope.launch {
+            withContext(Dispatchers.IO) { compactAnalysisIndex(context, imported) }
         }
-            .getOrNull()
-        return backup?.takeIf { target.isIncludedIn(it) }
+        applied = true
     }
-    // Older exports contain the preferences object directly instead of a DataBackup.
-    if (target != DataBackupTarget.APP_SETTINGS) return null
-    val preferenceFields = Preferences.serializer().descriptor.elementNames.toSet()
-    if (element.keys.none { it in preferenceFields }) return null
-    return runCatching {
-        DataBackup(
-            appSettings = DataBackupJson.decodeFromJsonElement(Preferences.serializer(), element),
-        )
-    }
-        .getOrNull()
+    return applied
 }
 
-private fun DataBackupTarget.isIncludedIn(backup: DataBackup): Boolean =
-    when (this) {
-        DataBackupTarget.APP_SETTINGS -> backup.appSettings != null
-        DataBackupTarget.USER_STATISTICS -> backup.userStatistics != null
-        DataBackupTarget.RECOMMENDATION_CACHE -> backup.recommendationCache != null
-        DataBackupTarget.EVERYTHING ->
-            backup.appSettings != null ||
-                backup.userStatistics != null ||
-                backup.recommendationCache != null
+private fun PreferencesScreenContext.exportPortableRecommendations() {
+    val date =
+        SimpleDateFormat.getInstanceForSkeleton("yyyy-MM-dd", Locale.ROOT)
+            .format(LocalDateTime.now())
+    val portable = buildPortableRecommendations(analysisIndex, libraryIndex.tracks.values)
+    uiManager.intentLauncher.get()?.createJsonDocument("blissid-recommendations-$date.json") { uri
+        ->
+        if (uri == null) return@createJsonDocument
+        try {
+            val stream =
+                context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Can't open output stream")
+            stream.use { DataJson.encodeToStream(portable, it) }
+            uiManager.toast(
+                Strings[R.string.toast_portable_recommendations_exported].icuFormat(
+                    portable.tracks.size,
+                ),
+            )
+        } catch (ex: Exception) {
+            Log.e("Phocid", "Error exporting portable recommendations", ex)
+            uiManager.toast(Strings[R.string.toast_data_export_failed].icuFormat(ex.toString()))
+        }
     }
+}
 
-private fun PreferencesScreenContext.applyDataBackup(
-    target: DataBackupTarget,
-    backup: DataBackup,
-): Boolean {
-    return when (target) {
-        DataBackupTarget.APP_SETTINGS ->
-            backup.appSettings?.let { imported ->
-                updatePreferences { imported.upgrade() }
-                true
-            } ?: false
-        DataBackupTarget.USER_STATISTICS ->
-            backup.userStatistics?.let { imported ->
-                GlobalData.listeningHistory.update { imported }
-                true
-            } ?: false
-        DataBackupTarget.RECOMMENDATION_CACHE ->
-            backup.recommendationCache?.let { imported ->
-                GlobalData.analysisIndex.update { imported }
-                coroutineScope.launch {
-                    withContext(Dispatchers.IO) { compactAnalysisIndex(context, imported) }
-                }
-                true
-            } ?: false
-        DataBackupTarget.EVERYTHING ->
-            listOf(
-                    DataBackupTarget.APP_SETTINGS,
-                    DataBackupTarget.USER_STATISTICS,
-                    DataBackupTarget.RECOMMENDATION_CACHE,
+private fun PreferencesScreenContext.importPortableRecommendations() {
+    uiManager.intentLauncher.get()?.openJsonDocument { uri ->
+        if (uri == null) return@openJsonDocument
+        try {
+            val text =
+                context.contentResolver.openInputStream(uri)?.use {
+                    it.readBytes().decodeToString()
+                } ?: throw IllegalStateException("Can't open input stream")
+            val portable = DataJson.decodeFromString<PortableRecommendations>(text)
+            val result =
+                integratePortableRecommendations(
+                    portable,
+                    analysisIndex,
+                    libraryIndex.tracks.values,
                 )
-                .map { applyDataBackup(it, backup) }
-                .any { it }
+            if (result.integrated == 0) {
+                uiManager.toast(Strings[R.string.toast_portable_recommendations_no_match])
+                return@openJsonDocument
+            }
+            GlobalData.analysisIndex.update { result.analysisIndex }
+            coroutineScope.launch {
+                withContext(Dispatchers.IO) {
+                    compactAnalysisIndex(context, result.analysisIndex)
+                }
+            }
+            uiManager.toast(
+                Strings[R.string.toast_portable_recommendations_integrated].icuFormat(
+                    result.integrated,
+                    result.skipped,
+                ),
+            )
+        } catch (ex: Exception) {
+            Log.e("Phocid", "Error importing portable recommendations", ex)
+            uiManager.toast(Strings[R.string.toast_data_import_failed].icuFormat(ex.toString()))
+        }
     }
 }
 
