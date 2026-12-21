@@ -55,6 +55,25 @@ The best metadata support library I could find is still buggy; I recommend using
 * Anything that requires an internet connection
 * Lock screen
 
+== How this works
+
+Recommendations are very simple: bliss-rs converts files into 23-dimensional vectors and than player finds nearest tracks by some algorithms. 
+This is how all music services worked before AI. I deliberately didn’t use neuro model because I wanted to save old-school recommendations.
+
+== Why this was built
+
+It is very simple: I wanted fully offline player with youtube-like expirience. And I searched for a long time.
+Than came AI and I wanted to see if my idea is even possible. Now we are here.
+
+== AI policy
+
+Basically everything in this project was written by an AI. But it was built not from group up.
+TJYSunset, thanks for your work. Because of your code we can build new, better sofware.
+
+== Comparsion to other
+
+The only one I know is MrDemonc/Lune, which uses AI model and does not work on non-pixel devices. My app was tested on Xiaomi, Onelus and Pixel devices.
+
 == Reporting a crash
 
 A crash report should have been saved to `Android/data/org.sunsetware.phocid/files/crash.txt` in your external storage.
