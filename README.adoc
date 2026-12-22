@@ -16,14 +16,6 @@ Still fully offline, but now 50% vibe-coded!
 It also includes *a lot* of tweaks, additions and performance optimizations.
 Most of the new features can be disabled.
 
-The fork is maintained at https://github.com/novvux/blissid[novvux/blissid].
-
-== Help & FAQ
-
-Please refer to https://sunsetware.org/phocid/help/[the help page on the website.]
-
-If your problem is not covered by this page, you can create an https://github.com/novvux/blissid/issues[issue] or https://github.com/novvux/blissid/discussions[discussion] depending on the severity.
-
 == New Features
 
 * Local recommendation system.

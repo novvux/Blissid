@@ -1,11 +1,9 @@
 Add new recommendation algorithms
 Extend statistics screen
 (DONE) Allow exporting metadata
-Create companion app
 Update app icon to Walrus or bearded seal
 Publish to fdroid https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/
-Build data with GPU/NPU (something that will make scanning faster)
-Move and test disabling recommendations
+(DONE) Move and test disabling recommendations
 Add russian translation to readme
 Transition to line with synced lyrics
 (DONE) Start radio from playlist
@@ -14,6 +12,15 @@ Transition to line with synced lyrics
 (DONE) Чтобы конец предыдущего был похож на начало следующего
 Add togglable to stop collectiong user data
 First time screen because people doesn't want to open settings
+Better icons for special playlists
 
 *Maybe* Add support for skins
-*Maybe* Add an effect for crossfade
+*Maybe* A button to stop special playlist from updating
+
+Create companion app
+        Downloading from YTM, Yandex Music
+        Syncing local music from PC
+	Metadata editing and updating
+	Lyrics downloader
+        
+	*Maybe* Offloading of scanning to PC
