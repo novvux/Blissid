@@ -13,6 +13,7 @@ Transition to line with synced lyrics
 (DONE) Crossfade
 (DONE) Чтобы конец предыдущего был похож на начало следующего
 Add togglable to stop collectiong user data
+First time screen because people doesn't want to open settings
 
 *Maybe* Add support for skins
 *Maybe* Add an effect for crossfade

@@ -368,6 +368,14 @@ class RecommendationsTest {
     }
 
     @Test
+    fun ucb_RequiresStatistics() {
+        val preference = Preferences(recommendationUcbEnabled = true, statisticsEnabled = false)
+        assertThat(preference.recommendationOptions().useUcb).isFalse()
+        val enabled = preference.copy(statisticsEnabled = true)
+        assertThat(enabled.recommendationOptions().useUcb).isTrue()
+    }
+
+    @Test
     fun recommend_observedTransition_IsPreferred() {
         val seed = track(1)
         val other = track(2)

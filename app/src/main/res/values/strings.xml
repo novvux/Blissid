@@ -137,7 +137,15 @@
     <string name="preferences_recommendations">Recommendations</string>
     <string name="preferences_statistics">Statistics</string>
     <string name="preferences_statistics_analyzed_tracks">Analyzed tracks</string>
+    <string name="preferences_statistics_clear">Clear statistics</string>
+    <string name="preferences_statistics_clear_subtitle">Delete plays, skips and recommendation feedback stored on this device</string>
+    <string name="preferences_statistics_elements">Interface elements</string>
+    <string name="preferences_statistics_enabled">Collect statistics</string>
+    <string name="preferences_statistics_enabled_subtitle">Track plays, skips, listening time and transitions on this device. Turning this off keeps existing data but disables features that depend on it.</string>
     <string name="preferences_statistics_listening_time">Listening time</string>
+    <string name="preferences_statistics_overview">Overview</string>
+    <string name="preferences_statistics_recent_playlist">Recently played playlist</string>
+    <string name="preferences_statistics_recent_playlist_subtitle">Show the playlist generated from your listening history</string>
     <string name="preferences_statistics_total_plays">Total plays</string>
     <string name="preferences_statistics_total_skips">Total skips</string>
     <string name="preferences_statistics_tracks_played">Tracks played</string>
@@ -202,7 +210,9 @@
     <string name="preferences_crossfade_beat_matching">Beat-matched crossfade</string>
     <string name="preferences_crossfade_beat_matching_subtitle">Align tempo and beats between tracks when both can be analyzed</string>
     <string name="preferences_crossfade_duration">Crossfade duration</string>
+    <string name="preferences_crossfade_off">Off</string>
     <string name="preferences_crossfade_seconds">{0, plural, one {# second} other {# seconds}}</string>
+    <string name="preferences_crossfade_subtitle">Overlap the end of one track with the start of the next</string>
     <string name="preferences_dark_theme">Dark theme</string>
     <string name="preferences_dark_theme_dark">Dark</string>
     <string name="preferences_dark_theme_light">Light</string>

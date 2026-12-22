@@ -57,6 +57,8 @@ import kotlinx.coroutines.withContext
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.capturePlayerState
 import org.sunsetware.phocid.data.captureTransientState
+import org.sunsetware.phocid.data.effectiveListeningHistory
+import org.sunsetware.phocid.data.effectiveRecommendationFeedbackEnabled
 import org.sunsetware.phocid.data.getChildMediaItems
 import org.sunsetware.phocid.data.getMediaItem
 import org.sunsetware.phocid.data.isFavorite
@@ -285,6 +287,8 @@ class PlaybackService : MediaLibraryService() {
         val playedMs = listeningTrackPlayedMs
         listeningTrackId = null
         listeningTrackPlayedMs = 0L
+        // Drop the session without recording anything when the user turned statistics off.
+        if (!GlobalData.preferences.value.statisticsEnabled) return
         val durationMs =
             GlobalData.libraryIndex.value.tracks[trackId]?.duration?.inWholeMilliseconds ?: 0L
         val thresholdMs =
@@ -300,16 +304,31 @@ class PlaybackService : MediaLibraryService() {
 
     private fun maybeAutoplay(player: Player) {
         if (!autoplayEnabled || !player.playWhenReady || autoplayJob != null) return
-        val history = GlobalData.listeningHistory.value
+        val preferences = GlobalData.preferences.value
+        val history = preferences.effectiveListeningHistory(GlobalData.listeningHistory.value)
         val library = GlobalData.libraryIndex.value
         val seeds =
-            history.entries.entries
-                .asSequence()
-                .filter { it.value.lastPlayedAt > 0 && !it.value.disliked }
-                .sortedByDescending { it.value.lastPlayedAt }
-                .mapNotNull { library.tracks[it.key] }
-                .take(AUTOPLAY_SEED_COUNT)
-                .toList()
+            if (preferences.statisticsEnabled) {
+                history.entries.entries
+                    .asSequence()
+                    .filter { it.value.lastPlayedAt > 0 && !it.value.disliked }
+                    .sortedByDescending { it.value.lastPlayedAt }
+                    .mapNotNull { library.tracks[it.key] }
+                    .take(AUTOPLAY_SEED_COUNT)
+                    .toList()
+            } else {
+                // Without statistics, continue the playlist that just ended: seed from its
+                // most recent tracks instead of listening history.
+                val analysisIndex = GlobalData.analysisIndex.value
+                (player.currentMediaItemIndex downTo 0)
+                    .asSequence()
+                    .mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+                    .distinct()
+                    .mapNotNull { library.tracks[it] }
+                    .filter { analysisIndex.entries[it.id]?.features != null }
+                    .take(AUTOPLAY_SEED_COUNT)
+                    .toList()
+            }
         if (seeds.isEmpty()) return
         val queueIds =
             (0..<player.mediaItemCount)
@@ -324,20 +343,21 @@ class PlaybackService : MediaLibraryService() {
                                 library,
                                 GlobalData.analysisIndex.value,
                                 count = AUTOPLAY_TRACK_COUNT,
-                                metric = GlobalData.preferences.value.radioMetric,
+                                metric = preferences.radioMetric,
                                 history = history,
                                 now = System.currentTimeMillis(),
                                 useNegativeFeedback =
-                                    GlobalData.preferences.value
-                                        .recommendationFeedbackEnabled,
-                                options =
-                                    GlobalData.preferences.value.recommendationOptions(),
+                                    preferences.effectiveRecommendationFeedbackEnabled,
+                                options = preferences.recommendationOptions(),
                             )
                         }
                         .filter { it.id !in queueIds }
-                // The user may have started something else while this was generated.
+                // The user may have started something else, or disabled statistics, while this
+                // was generated.
                 if (
                     recommendations.isEmpty() ||
+                        (preferences.statisticsEnabled &&
+                            !GlobalData.preferences.value.statisticsEnabled) ||
                         player.playbackState != Player.STATE_ENDED
                 ) {
                     return@launch
@@ -351,6 +371,13 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun updateListeningSession(player: Player) {
+        if (!GlobalData.preferences.value.statisticsEnabled) {
+            listeningTrackId = null
+            listeningTrackPlayedMs = 0L
+            listeningTrackStartedAt = 0L
+            listeningTrackMarkedRecent = false
+            return
+        }
         val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (trackId != listeningTrackId) {
             val previousTrackId = listeningTrackId

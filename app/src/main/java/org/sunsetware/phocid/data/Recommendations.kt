@@ -81,7 +81,8 @@ data class RecommendationOptions(
 fun Preferences.recommendationOptions(): RecommendationOptions {
     return RecommendationOptions(
         useMmr = recommendationMmrEnabled,
-        useUcb = recommendationUcbEnabled,
+        // UCB explores based on play/skip counts, so it needs statistics.
+        useUcb = recommendationUcbEnabled && statisticsEnabled,
     )
 }
 

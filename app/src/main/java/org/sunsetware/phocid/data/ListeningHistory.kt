@@ -121,3 +121,14 @@ data class ListeningHistory(
         return copy(entries = updated, revision = revision + 1)
     }
 }
+
+/**
+ * The listening history recommendation systems may consume. Empty when statistics are disabled,
+ * so tracks are never personalized with data the user asked not to collect.
+ */
+fun Preferences.effectiveListeningHistory(history: ListeningHistory): ListeningHistory =
+    if (statisticsEnabled) history else ListeningHistory()
+
+/** Whether explicit "not interested" feedback can be applied to recommendations. */
+val Preferences.effectiveRecommendationFeedbackEnabled: Boolean
+    get() = recommendationFeedbackEnabled && statisticsEnabled

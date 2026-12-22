@@ -72,6 +72,14 @@ data class Preferences(
     val blissAnalysisEnabled: Boolean = false,
     /** Whether the user has already answered the first-run bliss-rs analysis prompt. */
     val blissAnalysisPromptShown: Boolean = false,
+    // Statistics
+    /**
+     * Whether playback statistics (plays, skips, listening time and transitions) are collected.
+     * Disabling this also switches off recommendation features that consume the statistics.
+     */
+    val statisticsEnabled: Boolean = true,
+    /** Whether the statistics-backed "Recently played" playlist is shown. */
+    val recentPlaylistEnabled: Boolean = true,
     // Home screen
     val tabOrderAndVisibility: List<Pair<LibraryScreenTabType, Boolean>> =
         LibraryScreenTabType.entries.map { it to true },

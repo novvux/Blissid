@@ -5,6 +5,9 @@ import kotlinx.serialization.cbor.Cbor
 import org.assertj.core.api.Assertions.*
 import org.junit.Test
 import org.sunsetware.phocid.data.ListeningHistory
+import org.sunsetware.phocid.data.Preferences
+import org.sunsetware.phocid.data.effectiveListeningHistory
+import org.sunsetware.phocid.data.effectiveRecommendationFeedbackEnabled
 
 @OptIn(ExperimentalSerializationApi::class)
 class ListeningHistoryTest {
@@ -49,6 +52,24 @@ class ListeningHistoryTest {
         assertThat(history.entries[7L]!!.disliked).isTrue()
         assertThat(history.bannedArtists).isEmpty()
         assertThat(history.revision).isEqualTo(3L)
+    }
+
+    @Test
+    fun statisticsPreference_GatesHistoryUsage() {
+        val defaults = Preferences()
+        assertThat(defaults.statisticsEnabled).isTrue()
+        assertThat(defaults.recentPlaylistEnabled).isTrue()
+        val history = ListeningHistory().recordPlay(1L, 1000L)
+        assertThat(defaults.effectiveListeningHistory(history)).isSameAs(history)
+
+        val disabled = Preferences(statisticsEnabled = false)
+        assertThat(disabled.effectiveListeningHistory(history)).isEqualTo(ListeningHistory())
+        assertThat(disabled.effectiveRecommendationFeedbackEnabled).isFalse()
+
+        val feedbackOn = Preferences(recommendationFeedbackEnabled = true)
+        assertThat(feedbackOn.effectiveRecommendationFeedbackEnabled).isTrue()
+        val feedbackWithoutStats = feedbackOn.copy(statisticsEnabled = false)
+        assertThat(feedbackWithoutStats.effectiveRecommendationFeedbackEnabled).isFalse()
     }
 
     @Test

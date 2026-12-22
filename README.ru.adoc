@@ -1,0 +1,224 @@
+= Blissid
+:note-caption: ℹ️
+:warning-caption: ⚠️
+
+link:README.adoc[English] | Русский
+
+image:metadata/en-US/images/phoneScreenshots/00-screenshot-home-tracks.png[Скриншот,15%]
+image:metadata/en-US/images/phoneScreenshots/01-screenshot-home-albums.png[Скриншот,15%]
+image:metadata/en-US/images/phoneScreenshots/02-screenshot-home-folders.png[Скриншот,15%]
+image:metadata/en-US/images/phoneScreenshots/03-screenshot-search.png[Скриншот,15%]
+image:metadata/en-US/images/phoneScreenshots/04-screenshot-player.png[Скриншот,15%]
+
+Форк офлайн-плеера Phocid, добавляющий локальную систему рекомендаций на основе bliss-rs.
+По-прежнему полностью офлайн, но теперь на 50% вайб-кодинг!
+
+Он также включает *множество* доработок, дополнений и оптимизаций производительности.
+Большинство новых функций можно отключить.
+
+Форк поддерживается на https://github.com/novvux/blissid[novvux/blissid].
+
+== Помощь и частые вопросы
+
+Обратитесь к https://sunsetware.org/phocid/help/[странице помощи на сайте.]
+
+Если вашей проблемы нет на этой странице, вы можете создать https://github.com/novvux/blissid/issues[issue] или https://github.com/novvux/blissid/discussions[обсуждение] в зависимости от серьёзности.
+
+== Новые функции
+
+* Локальная система рекомендаций.
++
+Индексация всех локальных треков очень нагружает процессор: на Snapdragon 8 Elite 8000 треков индексируются примерно за 20 минут. Это нужно сделать только один раз.
+* Разные алгоритмы генерации рекомендаций (евклидово расстояние, косинус, PCA, Махаланобис и Artist blend)
+* Ежедневно генерируемый микс из вашей любимой музыки
+* Несколько микс-плейлистов настроения (включаются отдельно)
+* Необязательная статистика для повышения точности рекомендаций (можно отключить)
+* Плейлист недавних прослушиваний для быстрого возврата (можно скрыть)
+* Кроссфейд (с выравниванием по биту)
+* Полное резервное копирование данных и экспорт/импорт переносимых рекомендаций
+* Множество оптимизаций отрисовки и многопоточности для более быстрого запуска и меньшего расхода батареи
+
+== Переиспользовано из других форков (в основном из LontraMusic)
+
+* Использование библиотеки coil-kt/coil для производительности изображений
+* Сканирование библиотеки с учётом памяти, подстраивающееся под доступную ОЗУ и размер треков
+* Более плавный запуск и воспроизведение с меньшим числом блокирующих ожиданий при инициализации, сканировании и изменении таймера
+
+== Возможности
+
+* Привычный пользовательский опыт
+* Улучшенная поддержка метаданных, а именно несколько исполнителей.
+* Улучшенная сортировка, когда язык вашей музыкальной библиотеки отличается от языка системы
+* Чёрный список на основе регулярных выражений
+* Управление скоростью и тоном воспроизведения
+* Больше стилей текста песен
+* Необязательные менее яркие цвета
+* Совершенно новый дизайн на основе Material Design 3
+
+== Отсутствующие функции, намеренно исключённые
+
+* Редактирование тегов
++
+Ситуация с тегированием аудиофайлов катастрофическая.
+Лучшая библиотека для работы с метаданными, которую я нашёл, всё ещё содержит ошибки; для этой задачи я рекомендую известное специализированное ПО.
+* Удаление файлов
+* Всё, что требует подключения к интернету
+* Экран блокировки
+* Аудиоэффекты и модификации (например, эквалайзер), так как они заставляют Android использовать программный декодер
+
+== Как это работает
+
+Рекомендации очень просты: bliss-rs превращает файлы в 23-мерные векторы, а затем плеер находит ближайшие треки с помощью одного из нескольких алгоритмов.
+Именно так работали все музыкальные сервисы до эпохи ИИ. Я сознательно не использовал нейросетевую модель, потому что хотел сохранить рекомендации старой школы.
+
+== Зачем это было создано
+
+Всё очень просто: я хотел полностью офлайн-плеер с опытом, похожим на YouTube. И я долго искал.
+Потом появился ИИ, и я захотел проверить, возможна ли моя идея в принципе. Теперь мы здесь.
+
+== Политика использования ИИ
+
+Практически всё в этом проекте написано ИИ. Но он не был создан с нуля.
+TJYSunset, спасибо за вашу работу. Благодаря вашему коду мы можем создавать новое, лучшее программное обеспечение.
+
+== Сравнение с другими плеерами
+
+Единственный сопоставимый, который я знаю, — https://github.com/MrDemonc/Lune[MrDemonc/Lune]; он использует ИИ-модель и не работает на устройствах не от Pixel. Blissid тестировался на устройствах Xiaomi, OnePlus и Pixel.
+
+== Сообщение о сбое
+
+Отчёт о сбое должен был сохраниться в `Android/data/com.blissid/files/crash.txt` во внешнем хранилище.
+Пожалуйста, https://github.com/novvux/blissid/issues[создайте issue], приложив отчёт.
+
+NOTE: В зависимости от системы вам может понадобиться подключить телефон к компьютеру, чтобы увидеть этот файл.
+
+WARNING: Этот файл содержит неотфильтрованные логи.
+Хотя в нём не должно быть конфиденциальной информации, вы отвечаете за проверку этого.
+
+== Сборка
+
+=== Требования
+
+* JDK 21. Gradle использует toolchain Java 21, поэтому задайте `JAVA_HOME` с установленным JDK 21, если ваш JDK по умолчанию новее:
++
+[source,bash]
+----
+export JAVA_HOME=/path/to/jdk-21
+----
+* Android SDK с платформой 37.2 и соответствующими build tools. Укажите путь к нему через `sdk.dir` в `local.properties` или переменную `ANDROID_HOME`.
+* Клонируйте репозиторий вместе с подмодулем:
++
+[source,bash]
+----
+git clone --recurse-submodules https://github.com/novvux/blissid.git
+----
++
+Если вы уже клонировали без подмодулей, инициализируйте их сейчас:
++
+[source,bash]
+----
+git submodule update --init --recursive
+----
+* При желании `nix develop` предоставляет полное окружение для сборки.
+
+=== Нативная библиотека аудиоанализа
+
+Библиотека `libbliss_jni.so` уже включена в репозиторий для всех четырёх ABI, поэтому обычной сборке Rust не нужен. Чтобы пересобрать её, установите `cargo-ndk` и Android NDK, затем передайте Gradle `-PwithRust` или следуйте `deps/BlissAnalyzer/README.md`.
+
+=== Сборка release APK
+
+Из корня репозитория:
+
+[source,bash]
+----
+./gradlew :app:assembleRelease
+----
+Подписанный APK будет записан в:
+....
+app/build/outputs/apk/release/app-release.apk
+....
+
+=== Сборка release App Bundle
+
+Для Google Play или другого магазина, принимающего Android App Bundles:
+
+[source,bash]
+----
+./gradlew :app:bundleRelease
+----
+Bundle будет записан в:
+....
+app/build/outputs/bundle/release/app-release.aab
+....
+
+=== Подпись release
+
+В настоящее время тип сборки `release` использует конфигурацию подписи debug и включает только подпись v3. Это удобно для локального тестирования, но не подходит для распространения.
+
+Перед публикацией настройте собственный keystore для release в блоке `signingConfigs` файла `app/build.gradle.kts` или воспользуйтесь мастером Android Studio *Build > Generate Signed Bundle / APK*. Не распространяйте APK, подписанный debug-ключом.
+
+=== Сборка debug APK
+
+Для локальной разработки:
+
+[source,bash]
+----
+./gradlew :app:assembleDebug
+----
+APK будет записан в:
+....
+app/build/outputs/apk/debug/app-debug.apk
+....
+
+== Участие в разработке
+
+Пожалуйста, сначала спросите, если хотите заняться крупными изменениями кода.
+Исправления для upstream, полезные и Phocid, и Blissid, тоже приветствуются, например https://github.com/androidx/media/issues/81. (Сообщите мне, если вам удалось их закрыть!)
+
+Если вы хотите помочь с переводами, воспользуйтесь https://sunsetware.org/phocid/translate/[редактором переводов] и следуйте инструкциям. Или используйте удобный вам инструмент перевода, настройте его для Android + https://unicode-org.github.io/icu/userguide/format_parse/messages/[ICU MessageFormat 1.0] и отправьте pull request. Для этого форка изменения переводов также можно отправлять напрямую в `app/src/main/res/values-*`.
+Пожалуйста, не присылайте машинные переводы или галлюцинации ИИ.
+
+Я не принимаю пожертвования.
+
+== Благодарности
+
+=== Переводчики
+
+* Я мог бы использовать ИИ для перевода всех новых строк, но не доверяю непроверенным переводам ИИ.
+
+* de: https://github.com/Omega-3-4-5[Omega-3-4-5], https://github.com/phoenixr-codes[phoenixr-codes]
+* es: https://github.com/AlejandroMoc[AlejandroMoc]
+* fr: https://github.com/HermitCyclop[HermitCyclop]
+* pt-BR: https://github.com/MateusRodCosta[MateusRodCosta]
+* ru: https://github.com/yurtpage[yurtpage] и я
+* zh-Hant: https://github.com/kisaragi-hiu[kisaragi-hiu]
+
+=== Сторонний код
+
+* Аудиоанализ для функции «похожие песни»: https://github.com/Polochon-street/bliss-rs[bliss-audio] (GPL-3.0)
+* Оптимизации производительности и загрузки обложек, адаптированные из https://github.com/MateusRodCosta/LontraMusic[LontraMusic] (GPL-3.0)
+
+== Лицензия
+
+=== Иллюстрация иконки приложения
+
+Текст лицензии ниже приведён на английском языке, поскольку это юридически значимый оригинал.
+
+....
+This work by tjysunset is licensed under CC BY-SA 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by-sa/4.0/
+....
+
+=== Код
+
+Blissid — модифицированный форк Phocid. Оригинальное уведомление об авторских правах сохранено ниже.
+
+....
+Phocid
+Copyright (C) tjysunset <tjysunset@outlook.com>
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
+....

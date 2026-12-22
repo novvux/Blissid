@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HourglassFull
 import androidx.compose.material.icons.filled.ImportExport
@@ -88,6 +89,7 @@ import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.TableRows
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,6 +115,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -134,6 +138,7 @@ import java.nio.charset.Charset
 import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -339,11 +344,15 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                             when (item) {
                                 is Item.Header -> UtilityListHeader(item.title())
                                 is Item.NonInteractive -> {
+                                    val enabled =
+                                        with(item) { preferencesScreenContext.enabled() }
                                     UtilityListItem(
                                         title = item.title(),
                                         subtitle =
                                             with(item) { preferencesScreenContext.subtitle() },
                                         lead = { LeadIcon(item.icon) },
+                                        modifier =
+                                            Modifier.alpha(if (enabled) 1f else DISABLED_ALPHA),
                                     )
                                 }
                                 is Item.Actions -> {
@@ -452,6 +461,9 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                 }
                                 is Item.InlineSlider -> {
                                     if (with(item) { preferencesScreenContext.visibility() }) {
+                                        val enabled =
+                                            with(item) { preferencesScreenContext.enabled() }
+                                        val textAlpha = if (enabled) 1f else DISABLED_ALPHA
                                         val current = item.value(preferences)
                                         // Edited locally while dragging; persisted on release so a
                                         // drag doesn't rewrite the preferences file every frame.
@@ -464,7 +476,10 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                                 Modifier.fillMaxWidth()
                                                     .padding(horizontal = 24.dp, vertical = 8.dp),
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                modifier = Modifier.alpha(textAlpha),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
                                                 LeadIcon(item.icon)
                                                 Text(
                                                     text = item.title(),
@@ -480,14 +495,21 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                             }
                                             Slider(
                                                 value = draft,
-                                                onValueChange = { draft = it },
+                                                onValueChange = {
+                                                    draft = it.roundToInt().toFloat()
+                                                },
                                                 onValueChangeFinished = {
                                                     viewModel.updatePreferences {
                                                         item.onSetValue(it, draft)
                                                     }
                                                 },
+                                                modifier =
+                                                    Modifier.padding(start = 56.dp).semantics {
+                                                        contentDescription = item.title()
+                                                    },
                                                 valueRange = item.min..item.max,
                                                 steps = item.steps,
+                                                enabled = enabled,
                                             )
                                         }
                                     }
@@ -894,7 +916,7 @@ private val Playback =
             ),
             Item.Toggle(
                 title = { Strings[R.string.preferences_crossfade] },
-                subtitle = { null },
+                subtitle = { Strings[R.string.preferences_crossfade_subtitle] },
                 icon = Icons.Filled.CompareArrows,
                 value = { it.crossfadeDurationSeconds > 0 },
                 onSetValue = { preferences, new ->
@@ -907,17 +929,18 @@ private val Playback =
             ),
             Item.InlineSlider(
                 title = { Strings[R.string.preferences_crossfade_duration] },
-                icon = Icons.Filled.CompareArrows,
+                icon = Icons.Filled.Timer,
                 numberFormatter = {
-                    Strings[R.string.preferences_crossfade_seconds].icuFormat(it.toInt())
+                    if (it <= 0f) Strings[R.string.preferences_crossfade_off]
+                    else Strings[R.string.preferences_crossfade_seconds].icuFormat(it.roundToInt())
                 },
                 value = { it.crossfadeDurationSeconds.toFloat() },
                 min = 1f,
                 max = 12f,
-                steps = 10,
-                visibility = { preferences.crossfadeDurationSeconds > 0 },
+                steps = 0,
+                enabled = { preferences.crossfadeDurationSeconds > 0 },
                 onSetValue = { preferences, new ->
-                    preferences.copy(crossfadeDurationSeconds = new.toInt())
+                    preferences.copy(crossfadeDurationSeconds = new.roundToInt())
                 },
             ),
             Item.Toggle(
@@ -1014,7 +1037,7 @@ private val Recommendations =
                 title = { Strings[R.string.preferences_recommendation_mood_playlists] },
                 subtitle = { Strings[R.string.preferences_recommendation_mood_playlists_subtitle] },
                 icon = Icons.Filled.DashboardCustomize,
-                enabled = { preferences.blissAnalysisEnabled },
+                enabled = { preferences.blissAnalysisEnabled && preferences.statisticsEnabled },
                 value = { it.recommendationMoodPlaylistsEnabled },
                 onSetValue = { preferences, new ->
                     preferences.copy(recommendationMoodPlaylistsEnabled = new)
@@ -1082,7 +1105,7 @@ private val Recommendations =
                 title = { Strings[R.string.preferences_recommendation_ucb] },
                 subtitle = { Strings[R.string.preferences_recommendation_ucb_subtitle] },
                 icon = Icons.Filled.AdsClick,
-                enabled = { preferences.blissAnalysisEnabled },
+                enabled = { preferences.blissAnalysisEnabled && preferences.statisticsEnabled },
                 value = { it.recommendationUcbEnabled },
                 onSetValue = { preferences, new ->
                     preferences.copy(recommendationUcbEnabled = new)
@@ -1092,21 +1115,10 @@ private val Recommendations =
                 title = { Strings[R.string.preferences_recommendation_feedback] },
                 subtitle = { Strings[R.string.preferences_recommendation_feedback_subtitle] },
                 icon = Icons.Filled.Block,
-                enabled = { preferences.blissAnalysisEnabled },
+                enabled = { preferences.blissAnalysisEnabled && preferences.statisticsEnabled },
                 value = { it.recommendationFeedbackEnabled },
                 onSetValue = { preferences, new ->
                     preferences.copy(recommendationFeedbackEnabled = new)
-                },
-            ),
-            Item.Clickable(
-                title = { Strings[R.string.preferences_recommendation_clear_history] },
-                subtitle = {
-                    Strings[R.string.preferences_recommendation_clear_history_subtitle]
-                },
-                icon = Icons.Filled.ClearAll,
-                onClick = {
-                    GlobalData.listeningHistory.update { it.clear() }
-                    uiManager.toast(Strings[R.string.toast_listening_history_cleared])
                 },
             ),
         ),
@@ -1117,22 +1129,42 @@ private val Statistics =
         R.string.preferences_statistics,
         Icons.Filled.BarChart,
         listOf(
+            Item.Toggle(
+                title = { Strings[R.string.preferences_statistics_enabled] },
+                subtitle = { Strings[R.string.preferences_statistics_enabled_subtitle] },
+                icon = Icons.Filled.BarChart,
+                value = { it.statisticsEnabled },
+                onSetValue = { preferences, new -> preferences.copy(statisticsEnabled = new) },
+            ),
+            Item.Header { Strings[R.string.preferences_statistics_elements] },
+            Item.Toggle(
+                title = { Strings[R.string.preferences_statistics_recent_playlist] },
+                subtitle = { Strings[R.string.preferences_statistics_recent_playlist_subtitle] },
+                icon = Icons.Filled.History,
+                enabled = { preferences.statisticsEnabled },
+                value = { it.recentPlaylistEnabled },
+                onSetValue = { preferences, new -> preferences.copy(recentPlaylistEnabled = new) },
+            ),
+            Item.Header { Strings[R.string.preferences_statistics_overview] },
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_tracks_played] },
                 subtitle = {
                     listeningHistory.entries.values.count { it.playCount > 0 }.toString()
                 },
                 icon = Icons.Filled.GraphicEq,
+                enabled = { preferences.statisticsEnabled },
             ),
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_total_plays] },
                 subtitle = { listeningHistory.entries.values.sumOf { it.playCount }.toString() },
                 icon = Icons.Filled.PlayArrow,
+                enabled = { preferences.statisticsEnabled },
             ),
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_total_skips] },
                 subtitle = { listeningHistory.entries.values.sumOf { it.skipCount }.toString() },
                 icon = Icons.Filled.SkipNext,
+                enabled = { preferences.statisticsEnabled },
             ),
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_listening_time] },
@@ -1146,6 +1178,7 @@ private val Statistics =
                     totalMs.milliseconds.format()
                 },
                 icon = Icons.Filled.HourglassFull,
+                enabled = { preferences.statisticsEnabled },
             ),
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_analyzed_tracks] },
@@ -1158,6 +1191,15 @@ private val Statistics =
                     "$analyzed / $total"
                 },
                 icon = Icons.Filled.GraphicEq,
+            ),
+            Item.Clickable(
+                title = { Strings[R.string.preferences_statistics_clear] },
+                subtitle = { Strings[R.string.preferences_statistics_clear_subtitle] },
+                icon = Icons.Filled.ClearAll,
+                onClick = {
+                    GlobalData.listeningHistory.update { it.clear() }
+                    uiManager.toast(Strings[R.string.toast_listening_history_cleared])
+                },
             ),
         ),
     )
@@ -1629,6 +1671,7 @@ private sealed class Item {
         override val title: () -> String,
         val subtitle: PreferencesScreenContext.() -> String?,
         val icon: ImageVector,
+        val enabled: PreferencesScreenContext.() -> Boolean = { true },
     ) : Item()
 
     data class Actions(
@@ -1677,6 +1720,7 @@ private sealed class Item {
         val steps: Int,
         val onSetValue: (preferences: Preferences, new: Float) -> Preferences,
         val visibility: PreferencesScreenContext.() -> Boolean = { true },
+        val enabled: PreferencesScreenContext.() -> Boolean = { true },
     ) : Item()
 
     companion object {

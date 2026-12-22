@@ -194,17 +194,21 @@ class PlaylistManager(
                     libraryIndex.tracks.values.associateBy { it.path }
                 },
                 preferences.map(coroutineScope) {
-                    Pair(
+                    Triple(
                         it.blissAnalysisEnabled && it.dailyMixEnabled,
-                        it.blissAnalysisEnabled && it.recommendationMoodPlaylistsEnabled,
+                        it.blissAnalysisEnabled &&
+                            it.recommendationMoodPlaylistsEnabled &&
+                            it.statisticsEnabled,
+                        it.statisticsEnabled && it.recentPlaylistEnabled,
                     )
                 },
             ) { playlists, trackIndex, enabled ->
-                val (dailyMixEnabled, moodPlaylistsEnabled) = enabled
+                val (dailyMixEnabled, moodPlaylistsEnabled, recentPlaylistEnabled) = enabled
                 playlists
                     .filterKeys {
                         (dailyMixEnabled || it != SpecialPlaylist.DAILY_MIX.key) &&
-                            (moodPlaylistsEnabled || it !in MoodPlaylistKeys)
+                            (moodPlaylistsEnabled || it !in MoodPlaylistKeys) &&
+                            (recentPlaylistEnabled || it != SpecialPlaylist.RECENT.key)
                     }
                     .mapValues {
                         it.value.realize(SpecialPlaylistLookup[it.key], trackIndex)
@@ -263,7 +267,9 @@ class PlaylistManager(
                     }
                     if (key.analysisActive) return@collect
                     val library = libraryIndex.value
-                    val history = listeningHistory.value
+                    // Without statistics the Daily mix is seeded from the Liked playlist only.
+                    val history =
+                        preferences.value.effectiveListeningHistory(listeningHistory.value)
                     val now = System.currentTimeMillis()
                     val favorites =
                         playlists.value[SpecialPlaylist.FAVORITES.key]?.validTracks.orEmpty()
@@ -293,7 +299,7 @@ class PlaylistManager(
                                 history = history,
                                 now = now,
                                 useNegativeFeedback =
-                                    preferences.value.recommendationFeedbackEnabled,
+                                    preferences.value.effectiveRecommendationFeedbackEnabled,
                                 options = key.options,
                             )
                     val paths = tracks.distinctBy { it.id }.map { it.path }.take(key.count)
@@ -313,7 +319,10 @@ class PlaylistManager(
                     analysisProgress.map { it != null }.distinctUntilChanged(),
                 ) { p, library, ai, analysisActive ->
                     MoodMixRoundKey(
-                        enabled = p.blissAnalysisEnabled && p.recommendationMoodPlaylistsEnabled,
+                        enabled =
+                            p.blissAnalysisEnabled &&
+                                p.recommendationMoodPlaylistsEnabled &&
+                                p.statisticsEnabled,
                         epochDay = LocalDate.now().toEpochDay(),
                         restockToken = p.dailyMixRestockToken,
                         trackCount = library.tracks.size,
@@ -334,18 +343,15 @@ class PlaylistManager(
                 }
         }
         recentJob = coroutineScope.launch {
-            listeningHistory
-                .combine(coroutineScope, libraryIndex) { history, library -> history to library }
-                .collect { (history, library) ->
-                    val recentPaths =
-                        history.entries
-                            .asSequence()
-                            .filter { it.value.lastPlayedAt > 0 }
-                            .sortedByDescending { it.value.lastPlayedAt }
-                            .mapNotNull { (id, _) -> library.tracks[id]?.path }
-                            .distinct()
-                            .take(RECENT_PLAYLIST_LIMIT)
-                            .toList()
+            combine(listeningHistory, libraryIndex, preferences) { history, library, prefs ->
+                    Triple(
+                        history,
+                        library,
+                        prefs.statisticsEnabled && prefs.recentPlaylistEnabled,
+                    )
+                }
+                .collect { (history, library, enabled) ->
+                    val recentPaths = recentPlaylistPaths(history, library, enabled)
                     val currentPaths =
                         _playlists.value[SpecialPlaylist.RECENT.key]
                             ?.entries
@@ -793,6 +799,23 @@ class PlaylistManager(
 
         val rng = Random(dailyMixSeed(epochDay, restockToken))
         return weightedSample(weighted, DAILY_MIX_SEED_COUNT, rng)
+    }
+
+    /** Paths of the most recently played tracks, or none when the playlist is disabled. */
+    private fun recentPlaylistPaths(
+        history: ListeningHistory,
+        library: LibraryIndex,
+        enabled: Boolean,
+    ): List<String> {
+        if (!enabled) return emptyList()
+        return history.entries
+            .asSequence()
+            .filter { it.value.lastPlayedAt > 0 }
+            .sortedByDescending { it.value.lastPlayedAt }
+            .mapNotNull { (id, _) -> library.tracks[id]?.path }
+            .distinct()
+            .take(RECENT_PLAYLIST_LIMIT)
+            .toList()
     }
 
     fun toggleFavorite(track: Track) {

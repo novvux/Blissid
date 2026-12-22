@@ -34,6 +34,8 @@ import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.SpecialPlaylistLookup
 import org.sunsetware.phocid.data.Track
 import org.sunsetware.phocid.data.albumKey
+import org.sunsetware.phocid.data.effectiveListeningHistory
+import org.sunsetware.phocid.data.effectiveRecommendationFeedbackEnabled
 import org.sunsetware.phocid.data.playlistShortcut
 import org.sunsetware.phocid.data.recommend
 import org.sunsetware.phocid.data.recommendFromSeeds
@@ -116,7 +118,7 @@ fun trackMenuItems(
             uiManager.openDialog(TrackDetailsDialog(track))
         }
     val feedback =
-        if (!uiManager.currentPreferences.recommendationFeedbackEnabled) {
+        if (!uiManager.currentPreferences.effectiveRecommendationFeedbackEnabled) {
             emptyList()
         } else {
             buildList {
@@ -154,7 +156,10 @@ fun trackMenuItems(
                         val preferences = uiManager.currentPreferences
                         val libraryIndex = uiManager.currentLibraryIndex
                         val analysisIndex = uiManager.currentAnalysisIndex
-                        val history = GlobalData.listeningHistory.value
+                        val history =
+                            preferences.effectiveListeningHistory(
+                                GlobalData.listeningHistory.value
+                            )
                         val recommendations =
                             withContext(Dispatchers.Default) {
                                 val excludeIds =
@@ -193,7 +198,7 @@ fun trackMenuItems(
                                     history = history,
                                     now = System.currentTimeMillis(),
                                     useNegativeFeedback =
-                                        preferences.recommendationFeedbackEnabled,
+                                        preferences.effectiveRecommendationFeedbackEnabled,
                                     options = preferences.recommendationOptions(),
                                 )
                             }
@@ -334,10 +339,13 @@ fun playlistCollectionMenuItems(
                                     uiManager.currentAnalysisIndex,
                                     count = preferences.radioCount,
                                     metric = preferences.radioMetric,
-                                    history = GlobalData.listeningHistory.value,
+                                    history =
+                                        preferences.effectiveListeningHistory(
+                                            GlobalData.listeningHistory.value
+                                        ),
                                     now = System.currentTimeMillis(),
                                     useNegativeFeedback =
-                                        preferences.recommendationFeedbackEnabled,
+                                        preferences.effectiveRecommendationFeedbackEnabled,
                                     options = preferences.recommendationOptions(),
                                 )
                             }
