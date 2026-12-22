@@ -441,7 +441,7 @@ class CrossfadeController(
         const val HANDOFF_SETTLE_MS = 30L
         const val HANDOFF_MARGIN_MS = 1_000L
         const val HANDOFF_TIMEOUT_MS = 5_000L
-        const val BEAT_WINDOW_MS = 20_000L
+        const val BEAT_WINDOW_MS = 10_000L
         const val BEAT_CACHE_SIZE = 32
     }
 }

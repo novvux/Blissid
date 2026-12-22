@@ -15,8 +15,10 @@ import android.provider.Settings
 import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -93,6 +95,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -100,10 +103,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -180,6 +186,8 @@ import org.sunsetware.phocid.ui.views.playlist.PlaylistIoSettingsDialog
 import org.sunsetware.phocid.utils.combine
 import org.sunsetware.phocid.utils.icuFormat
 import org.sunsetware.phocid.utils.roundToIntOrZero
+
+private const val DISABLED_ALPHA = 0.5f
 
 @Stable
 object PreferencesScreen : TopLevelScreen() {
@@ -364,35 +372,45 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                     )
                                 }
                                 is Item.Clickable<*> -> {
-                                    UtilityListItem(
-                                        title = item.title(),
-                                        subtitle =
-                                            with(item) {
-                                                preferencesScreenContext.subtitle(
-                                                    value(preferences),
-                                                )
+                                    if (with(item) { preferencesScreenContext.visibility() }) {
+                                        val enabled =
+                                            with(item) { preferencesScreenContext.enabled() }
+                                        UtilityListItem(
+                                            title = item.title(),
+                                            subtitle =
+                                                with(item) {
+                                                    preferencesScreenContext.subtitle(
+                                                        value(preferences),
+                                                    )
+                                                },
+                                            lead = { LeadIcon(item.icon) },
+                                            actions = {
+                                                if (item.action != null) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            with(item.action) {
+                                                                preferencesScreenContext.third()
+                                                            }
+                                                        },
+                                                        modifier =
+                                                            Modifier.negativePadding(end = 12.dp),
+                                                    ) {
+                                                        Icon(
+                                                            item.action.second,
+                                                            item.action.first(),
+                                                        )
+                                                    }
+                                                }
                                             },
-                                        lead = { LeadIcon(item.icon) },
-                                        actions = {
-                                            if (item.action != null) {
-                                                IconButton(
-                                                    onClick = {
-                                                        with(item.action) {
-                                                            preferencesScreenContext.third()
+                                            modifier =
+                                                Modifier.alpha(if (enabled) 1f else DISABLED_ALPHA)
+                                                    .clickable(enabled = enabled) {
+                                                        with(item) {
+                                                            preferencesScreenContext.onClick()
                                                         }
                                                     },
-                                                    modifier =
-                                                        Modifier.negativePadding(end = 12.dp),
-                                                ) {
-                                                    Icon(item.action.second, item.action.first())
-                                                }
-                                            }
-                                        },
-                                        modifier =
-                                            Modifier.clickable {
-                                                with(item) { preferencesScreenContext.onClick() }
-                                            },
-                                    )
+                                        )
+                                    }
                                 }
                                 is Item.ConditionalClickable -> {
                                     if (with(item) { preferencesScreenContext.visibility() }) {
@@ -411,6 +429,7 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                     }
                                 }
                                 is Item.Toggle -> {
+                                    val enabled = with(item) { preferencesScreenContext.enabled() }
                                     UtilitySwitchListItem(
                                         title = item.title(),
                                         subtitle =
@@ -421,12 +440,57 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                                             },
                                         lead = { LeadIcon(item.icon) },
                                         checked = item.value(preferences),
+                                        enabled = enabled,
+                                        modifier =
+                                            Modifier.alpha(if (enabled) 1f else DISABLED_ALPHA),
                                         onCheckedChange = { checked ->
                                             viewModel.updatePreferences {
                                                 item.onSetValue(it, checked)
                                             }
                                         },
                                     )
+                                }
+                                is Item.InlineSlider -> {
+                                    if (with(item) { preferencesScreenContext.visibility() }) {
+                                        val current = item.value(preferences)
+                                        // Edited locally while dragging; persisted on release so a
+                                        // drag doesn't rewrite the preferences file every frame.
+                                        var draft by
+                                            remember(item, current) {
+                                                mutableFloatStateOf(current)
+                                            }
+                                        Column(
+                                            modifier =
+                                                Modifier.fillMaxWidth()
+                                                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                LeadIcon(item.icon)
+                                                Text(
+                                                    text = item.title(),
+                                                    style = Typography.bodyLarge,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = item.numberFormatter(draft),
+                                                    style = Typography.bodyMedium,
+                                                    color =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Slider(
+                                                value = draft,
+                                                onValueChange = { draft = it },
+                                                onValueChangeFinished = {
+                                                    viewModel.updatePreferences {
+                                                        item.onSetValue(it, draft)
+                                                    }
+                                                },
+                                                valueRange = item.min..item.max,
+                                                steps = item.steps,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -828,18 +892,30 @@ private val Playback =
                     preferences.copy(previousButtonRestartsCurrentTrack = new)
                 },
             ),
-            Item.Slider(
+            Item.Toggle(
                 title = { Strings[R.string.preferences_crossfade] },
-                numberFormatter = {
-                    if (it <= 0f) Strings[R.string.preferences_crossfade_off]
-                    else Strings[R.string.preferences_crossfade_seconds].icuFormat(it.toInt())
-                },
+                subtitle = { null },
                 icon = Icons.Filled.CompareArrows,
+                value = { it.crossfadeDurationSeconds > 0 },
+                onSetValue = { preferences, new ->
+                    preferences.copy(
+                        crossfadeDurationSeconds =
+                            if (new) preferences.crossfadeDurationSeconds.takeIf { it > 0 } ?: 5
+                            else 0,
+                    )
+                },
+            ),
+            Item.InlineSlider(
+                title = { Strings[R.string.preferences_crossfade_duration] },
+                icon = Icons.Filled.CompareArrows,
+                numberFormatter = {
+                    Strings[R.string.preferences_crossfade_seconds].icuFormat(it.toInt())
+                },
                 value = { it.crossfadeDurationSeconds.toFloat() },
-                default = 0f,
-                min = 0f,
+                min = 1f,
                 max = 12f,
-                steps = 11,
+                steps = 10,
+                visibility = { preferences.crossfadeDurationSeconds > 0 },
                 onSetValue = { preferences, new ->
                     preferences.copy(crossfadeDurationSeconds = new.toInt())
                 },
@@ -848,17 +924,11 @@ private val Playback =
                 title = { Strings[R.string.preferences_crossfade_beat_matching] },
                 subtitle = { Strings[R.string.preferences_crossfade_beat_matching_subtitle] },
                 icon = Icons.Filled.GraphicEq,
+                enabled = { preferences.crossfadeDurationSeconds > 0 },
                 value = { it.crossfadeBeatMatching },
                 onSetValue = { preferences, new ->
                     preferences.copy(crossfadeBeatMatching = new)
                 },
-            ),
-            Item.Toggle(
-                title = { Strings[R.string.preferences_autoplay] },
-                subtitle = { Strings[R.string.preferences_autoplay_subtitle] },
-                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                value = { it.autoplay },
-                onSetValue = { preferences, new -> preferences.copy(autoplay = new) },
             ),
             Item.Toggle(
                 title = { Strings[R.string.preferences_reshuffle_on_repeat] },
@@ -910,65 +980,8 @@ private val Recommendations =
         R.string.preferences_recommendations,
         Icons.Filled.BarChart,
         listOf(
-            Item.SingleChoice(
-                title = { Strings[R.string.preferences_recommendation_metric] },
-                itemName = { Strings[it.stringId] },
-                itemDescription = { Strings[it.descriptionId] },
-                icon = Icons.Filled.Functions,
-                options = RecommendationMetric.entries,
-                value = { it.radioMetric },
-                onSetValue = { preference, new -> preference.copy(radioMetric = new) },
-            ),
-            Item.Slider(
-                title = { Strings[R.string.preferences_recommendation_count] },
-                numberFormatter = { it.toInt().toString() },
-                icon = Icons.Filled.TableRows,
-                value = { it.radioCount.toFloat() },
-                default = 50f,
-                min = 10f,
-                max = 250f,
-                steps = 24,
-                onSetValue = { preference, new -> preference.copy(radioCount = new.toInt()) },
-            ),
-            Item.Toggle(
-                title = { Strings[R.string.preferences_recommendation_prefer_different_artists] },
-                subtitle = {
-                    Strings[R.string.preferences_recommendation_prefer_different_artists_subtitle]
-                },
-                icon = Icons.Filled.Diversity1,
-                value = { it.radioPreferDifferentArtists },
-                onSetValue = { preferences, new ->
-                    preferences.copy(radioPreferDifferentArtists = new)
-                },
-            ),
-            Item.Header { Strings[R.string.preferences_recommendation_algorithms] },
-            Item.Toggle(
-                title = { Strings[R.string.preferences_recommendation_mmr] },
-                subtitle = { Strings[R.string.preferences_recommendation_mmr_subtitle] },
-                icon = Icons.Filled.ShuffleOn,
-                value = { it.recommendationMmrEnabled },
-                onSetValue = { preferences, new ->
-                    preferences.copy(recommendationMmrEnabled = new)
-                },
-            ),
-            Item.Toggle(
-                title = { Strings[R.string.preferences_recommendation_ucb] },
-                subtitle = { Strings[R.string.preferences_recommendation_ucb_subtitle] },
-                icon = Icons.Filled.AdsClick,
-                value = { it.recommendationUcbEnabled },
-                onSetValue = { preferences, new ->
-                    preferences.copy(recommendationUcbEnabled = new)
-                },
-            ),
-            Item.Toggle(
-                title = { Strings[R.string.preferences_recommendation_feedback] },
-                subtitle = { Strings[R.string.preferences_recommendation_feedback_subtitle] },
-                icon = Icons.Filled.Block,
-                value = { it.recommendationFeedbackEnabled },
-                onSetValue = { preferences, new ->
-                    preferences.copy(recommendationFeedbackEnabled = new)
-                },
-            ),
+            // Master switch: the rest of this page only affects anything once tracks have been
+            // analyzed, so it leads and gates the controls below.
             Item.Toggle(
                 title = { Strings[R.string.preferences_recommendation_bliss_analysis] },
                 subtitle = { null },
@@ -982,9 +995,18 @@ private val Recommendations =
                 },
             ),
             Item.Toggle(
+                title = { Strings[R.string.preferences_autoplay] },
+                subtitle = { Strings[R.string.preferences_autoplay_subtitle] },
+                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                enabled = { preferences.blissAnalysisEnabled },
+                value = { it.autoplay },
+                onSetValue = { preferences, new -> preferences.copy(autoplay = new) },
+            ),
+            Item.Toggle(
                 title = { Strings[R.string.preferences_recommendation_daily_mix] },
                 subtitle = { Strings[R.string.preferences_recommendation_daily_mix_subtitle] },
                 icon = Icons.AutoMirrored.Filled.QueueMusic,
+                enabled = { preferences.blissAnalysisEnabled },
                 value = { it.dailyMixEnabled },
                 onSetValue = { preferences, new -> preferences.copy(dailyMixEnabled = new) },
             ),
@@ -992,6 +1014,7 @@ private val Recommendations =
                 title = { Strings[R.string.preferences_recommendation_mood_playlists] },
                 subtitle = { Strings[R.string.preferences_recommendation_mood_playlists_subtitle] },
                 icon = Icons.Filled.DashboardCustomize,
+                enabled = { preferences.blissAnalysisEnabled },
                 value = { it.recommendationMoodPlaylistsEnabled },
                 onSetValue = { preferences, new ->
                     preferences.copy(recommendationMoodPlaylistsEnabled = new)
@@ -1001,10 +1024,78 @@ private val Recommendations =
                 title = { Strings[R.string.preferences_recommendation_daily_mix_restock] },
                 subtitle = { null },
                 icon = Icons.Filled.Refresh,
+                value = {},
+                visibility = { preferences.blissAnalysisEnabled },
+                enabled = { preferences.dailyMixEnabled },
                 onClick = {
                     updatePreferences {
                         it.copy(dailyMixRestockToken = it.dailyMixRestockToken + 1)
                     }
+                },
+            ),
+            Item.SingleChoice(
+                title = { Strings[R.string.preferences_recommendation_metric] },
+                itemName = { Strings[it.stringId] },
+                itemDescription = { Strings[it.descriptionId] },
+                icon = Icons.Filled.Functions,
+                enabled = { preferences.blissAnalysisEnabled },
+                options = RecommendationMetric.entries,
+                value = { it.radioMetric },
+                onSetValue = { preference, new -> preference.copy(radioMetric = new) },
+            ),
+            Item.Slider(
+                title = { Strings[R.string.preferences_recommendation_count] },
+                numberFormatter = { it.toInt().toString() },
+                icon = Icons.Filled.TableRows,
+                value = { it.radioCount.toFloat() },
+                default = 50f,
+                min = 10f,
+                max = 250f,
+                steps = 24,
+                enabled = { preferences.blissAnalysisEnabled },
+                onSetValue = { preference, new -> preference.copy(radioCount = new.toInt()) },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_prefer_different_artists] },
+                subtitle = {
+                    Strings[R.string.preferences_recommendation_prefer_different_artists_subtitle]
+                },
+                icon = Icons.Filled.Diversity1,
+                enabled = { preferences.blissAnalysisEnabled },
+                value = { it.radioPreferDifferentArtists },
+                onSetValue = { preferences, new ->
+                    preferences.copy(radioPreferDifferentArtists = new)
+                },
+            ),
+            Item.Header { Strings[R.string.preferences_recommendation_algorithms] },
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_mmr] },
+                subtitle = { Strings[R.string.preferences_recommendation_mmr_subtitle] },
+                icon = Icons.Filled.ShuffleOn,
+                enabled = { preferences.blissAnalysisEnabled },
+                value = { it.recommendationMmrEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationMmrEnabled = new)
+                },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_ucb] },
+                subtitle = { Strings[R.string.preferences_recommendation_ucb_subtitle] },
+                icon = Icons.Filled.AdsClick,
+                enabled = { preferences.blissAnalysisEnabled },
+                value = { it.recommendationUcbEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationUcbEnabled = new)
+                },
+            ),
+            Item.Toggle(
+                title = { Strings[R.string.preferences_recommendation_feedback] },
+                subtitle = { Strings[R.string.preferences_recommendation_feedback_subtitle] },
+                icon = Icons.Filled.Block,
+                enabled = { preferences.blissAnalysisEnabled },
+                value = { it.recommendationFeedbackEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recommendationFeedbackEnabled = new)
                 },
             ),
             Item.Clickable(
@@ -1554,6 +1645,8 @@ private sealed class Item {
         val value: (Preferences) -> T,
         val onClick: PreferencesScreenContext.() -> Unit,
         val action: Triple<() -> String, ImageVector, PreferencesScreenContext.() -> Unit>? = null,
+        val visibility: PreferencesScreenContext.() -> Boolean = { true },
+        val enabled: PreferencesScreenContext.() -> Boolean = { true },
     ) : Item()
 
     data class ConditionalClickable(
@@ -1570,6 +1663,20 @@ private sealed class Item {
         val icon: ImageVector,
         val value: (Preferences) -> Boolean,
         val onSetValue: (preferences: Preferences, new: Boolean) -> Preferences,
+        val enabled: PreferencesScreenContext.() -> Boolean = { true },
+    ) : Item()
+
+    /** A slider rendered inline in the list instead of behind a dialog. */
+    data class InlineSlider(
+        override val title: () -> String,
+        val icon: ImageVector,
+        val numberFormatter: (Float) -> String,
+        val value: (Preferences) -> Float,
+        val min: Float,
+        val max: Float,
+        val steps: Int,
+        val onSetValue: (preferences: Preferences, new: Float) -> Preferences,
+        val visibility: PreferencesScreenContext.() -> Boolean = { true },
     ) : Item()
 
     companion object {
@@ -1591,6 +1698,7 @@ private sealed class Item {
             value: (Preferences) -> T,
             onSetValue: (preferences: Preferences, new: T) -> Preferences,
             itemDescription: (T) -> String? = { null },
+            enabled: PreferencesScreenContext.() -> Boolean = { true },
         ): Clickable<T> {
             return Clickable(
                 title,
@@ -1608,6 +1716,7 @@ private sealed class Item {
                         ),
                     )
                 },
+                enabled = enabled,
             )
         }
 
@@ -1649,6 +1758,8 @@ private sealed class Item {
             max: Float,
             steps: Int,
             onSetValue: (preferences: Preferences, new: Float) -> Preferences,
+            visibility: PreferencesScreenContext.() -> Boolean = { true },
+            enabled: PreferencesScreenContext.() -> Boolean = { true },
         ): Clickable<Float> {
             return Clickable(
                 title,
@@ -1669,6 +1780,8 @@ private sealed class Item {
                         ),
                     )
                 },
+                visibility = visibility,
+                enabled = enabled,
             )
         }
 

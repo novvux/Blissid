@@ -158,13 +158,14 @@ inline fun UtilitySwitchListItem(
     crossinline onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    enabled: Boolean = true,
     crossinline lead: @Composable () -> Unit = {},
 ) {
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(onClick = { onCheckedChange(!checked) })
+                .clickable(enabled = enabled, onClick = { onCheckedChange(!checked) })
                 .defaultMinSize(minHeight = if (subtitle != null) 72.dp else 56.dp)
                 .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -181,6 +182,6 @@ inline fun UtilitySwitchListItem(
             }
         }
         Spacer(modifier = Modifier.width(16.dp))
-        Switch(checked, { onCheckedChange(it) })
+        Switch(checked, { onCheckedChange(it) }, enabled = enabled)
     }
 }

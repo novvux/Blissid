@@ -41,7 +41,7 @@ class BeatDetectorTest {
     @Test
     fun detectsCommonTempos() {
         for (bpm in listOf(90f, 100f, 120f, 128f, 140f, 174f)) {
-            val info = BeatDetector.estimate(clickTrain(bpm, 20), sampleRate)
+            val info = BeatDetector.estimate(clickTrain(bpm, 10), sampleRate)
             assertThat(info).describedAs("bpm $bpm").isNotNull
             assertThat(octaveDistance(info!!.bpm, bpm))
                 .describedAs("bpm $bpm detected as ${info.bpm}")
