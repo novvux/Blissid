@@ -2,6 +2,12 @@
 
 JNI bridge exposing [`bliss-audio`](https://github.com/Polochon-street/bliss-rs) to the Android app for offline "similar songs" recommendations.
 
+The decoding/resampling/feature code now lives in the published
+[`blissid-engine`](https://github.com/novvux/blissid-engine) Rust library
+(`blissid-core`, feature `analysis`); this crate only translates Java arrays and
+strings. The Flutter companion consumes the same library, so Android and
+desktop produce the same bliss vectors from the same audio.
+
 ## Rebuilding the native library
 
 The four `libbliss_jni.so` files in `app/src/main/jniLibs/` are checked in so a plain Gradle build doesn't need Rust. To rebuild them:

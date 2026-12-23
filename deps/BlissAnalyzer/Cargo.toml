@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 [package]
 name = "bliss_jni"
 version = "0.1.0"
@@ -9,13 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "0.22"
-bliss-audio = { version = "0.13", default-features = false, features = ["analysis"] }
-rubato = { version = "3.0", features = ["fft_resampler"] }
-symphonia = { version = "0.5", default-features = false, features = ["aac", "alac", "flac", "isomp4", "mp1", "mp2", "mp3", "mpa", "ogg", "pcm", "vorbis", "wav"] }
-ogg = "0.9"
-libc = "0.2"
-
-[build-dependencies]
+blissid-core = { git = "https://github.com/novvux/blissid-engine.git", rev = "3d7b0d140024d213a467de3c59d83712680e154b", features = ["analysis"] }
 
 [profile.release]
 opt-level = 3

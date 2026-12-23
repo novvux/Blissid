@@ -39,7 +39,7 @@ if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "${ANDROID_NDK_HOME}" ]]; then
 fi
 echo "Using Android NDK: ${ANDROID_NDK_HOME}"
 
-export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic"
+export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=generic -C link-arg=-Wl,-z,max-page-size=16384"
 
 cargo ndk \
     -t arm64-v8a \
