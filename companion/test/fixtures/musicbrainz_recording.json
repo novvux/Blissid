@@ -1,0 +1,33 @@
+{
+  "created": "2026-01-01T00:00:00.000Z",
+  "count": 2,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "title": "One More Time",
+      "length": 320000,
+      "score": 100,
+      "isrcs": ["GBDUW0000059"],
+      "artist-credit": [
+        {"name": "Daft Punk", "artist": {"id": "22222222-2222-2222-2222-222222222222"}}
+      ],
+      "releases": [
+        {
+          "id": "33333333-3333-3333-3333-333333333333",
+          "title": "Discovery",
+          "date": "2001-03-12",
+          "artist-credit": [{"name": "Daft Punk"}],
+          "media": [{"track-count": 14}]
+        }
+      ]
+    },
+    {
+      "id": "44444444-4444-4444-4444-444444444444",
+      "title": "One More Time (Live)",
+      "length": 350000,
+      "artist-credit": [{"name": "Some Cover Band"}],
+      "releases": []
+    }
+  ]
+}

@@ -24,3 +24,4 @@ Create companion app
 	Lyrics downloader
         
 	*Maybe* Offloading of scanning to PC
+	*Maybe* Subsonic-compatible server (Who tf needs this)

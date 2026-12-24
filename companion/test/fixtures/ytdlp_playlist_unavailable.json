@@ -1,0 +1,11 @@
+{
+  "_type": "playlist",
+  "id": "PLGONE",
+  "title": "Gone Tracks",
+  "uploader": "Nobody",
+  "playlist_count": 2,
+  "entries": [
+    {"id": "gone1", "title": "Deleted video"},
+    {"id": "gone2", "title": "Video unavailable", "availability": "needs_auth"}
+  ]
+}

@@ -82,6 +82,9 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
     private val ioScope = CoroutineScope(mainScope.coroutineContext + Dispatchers.IO)
     private val saveManagers = mutableListOf<SaveManager<*>>()
 
+    private val isBridgeProcess: Boolean
+        get() = Application.getProcessName()?.endsWith(":bridge") == true
+
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val activityManager = getSystemService(ActivityManager::class.java)
         val isLowRam = activityManager?.isLowRamDevice == true
@@ -106,6 +109,7 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (isBridgeProcess) return
         if (level >= TRIM_MEMORY_MODERATE) {
             SingletonImageLoader.get(this).memoryCache?.clear()
         } else if (level >= TRIM_MEMORY_UI_HIDDEN) {
@@ -117,6 +121,11 @@ class MainApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+
+        // The :bridge process only hosts PlayerDataProvider. Initializing the full player there
+        // would create a second set of SaveManagers that could overwrite data written through
+        // the bridge.
+        if (isBridgeProcess) return
 
         val exitInfos =
             getSystemService(ActivityManager::class.java)

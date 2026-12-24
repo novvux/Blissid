@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <permission
+        android:name="com.blissid.permission.ACCESS_PLAYER_DATA"
+        android:protectionLevel="signature"
+        android:label="Blissid player data access" />
+
     <application
         android:name=".MainApplication"
         android:allowBackup="true"
@@ -103,6 +108,14 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/my_app_widget_info" />
         </receiver>
+
+        <provider
+            android:name=".PlayerDataProvider"
+            android:authorities="com.blissid.provider"
+            android:exported="true"
+            android:permission="com.blissid.permission.ACCESS_PLAYER_DATA"
+            android:process=":bridge"
+            android:grantUriPermissions="false" />
 
         <meta-data
             android:name="com.google.android.gms.car.application"

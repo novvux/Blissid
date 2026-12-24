@@ -1,0 +1,13 @@
+{
+  "_type": "playlist",
+  "id": "PLMIXED",
+  "title": "Friday Night Mix",
+  "uploader": "Various Artists",
+  "playlist_count": 4,
+  "entries": [
+    {"id": "aaa", "title": "Daft Punk - One More Time (Official Video)", "uploader": "Daft Punk", "duration": 320},
+    {"id": "bbb", "title": "Kavinsky - Nightcall [HD]", "uploader": "Kavinsky", "duration": 258},
+    {"id": "ccc", "title": "Private video", "availability": "private"},
+    {"id": "ddd", "title": "Chill Radio 24/7", "live_status": "is_live"}
+  ]
+}

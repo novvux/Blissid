@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:convert';
+
+import '../db/app_database.dart';
+
+/// User-visible companion settings. Everything that affects an import is
+/// stored here so a run can be reproduced.
+class CompanionSettings {
+  const CompanionSettings({
+    this.libraryRoot = '',
+    this.pathTemplate =
+        '{albumArtist}/{year} - {album}/{track:02} - {title}.{ext}',
+    this.audioFormat = 'opus',
+    this.audioQuality = '0',
+    this.concurrency = 1,
+    this.proxy = '',
+    this.cookiesFile = '',
+    this.cookiesFromBrowser = '',
+    this.musicBrainzUserAgent =
+        'BlissidCompanion/1.0 ( https://github.com/novvux/blissid )',
+    this.lyricsEnabled = true,
+    this.keepInfoJson = true,
+    this.playlistEnd,
+  });
+
+  final String libraryRoot;
+  final String pathTemplate;
+  final String audioFormat;
+  final String audioQuality;
+  final int concurrency;
+  final String proxy;
+  final String cookiesFile;
+  final String cookiesFromBrowser;
+  final String musicBrainzUserAgent;
+  final bool lyricsEnabled;
+  final bool keepInfoJson;
+  final int? playlistEnd;
+
+  CompanionSettings copyWith({
+    String? libraryRoot,
+    String? pathTemplate,
+    String? audioFormat,
+    String? audioQuality,
+    int? concurrency,
+    String? proxy,
+    String? cookiesFile,
+    String? cookiesFromBrowser,
+    String? musicBrainzUserAgent,
+    bool? lyricsEnabled,
+    bool? keepInfoJson,
+    int? playlistEnd,
+  }) {
+    return CompanionSettings(
+      libraryRoot: libraryRoot ?? this.libraryRoot,
+      pathTemplate: pathTemplate ?? this.pathTemplate,
+      audioFormat: audioFormat ?? this.audioFormat,
+      audioQuality: audioQuality ?? this.audioQuality,
+      concurrency: concurrency ?? this.concurrency,
+      proxy: proxy ?? this.proxy,
+      cookiesFile: cookiesFile ?? this.cookiesFile,
+      cookiesFromBrowser: cookiesFromBrowser ?? this.cookiesFromBrowser,
+      musicBrainzUserAgent:
+          musicBrainzUserAgent ?? this.musicBrainzUserAgent,
+      lyricsEnabled: lyricsEnabled ?? this.lyricsEnabled,
+      keepInfoJson: keepInfoJson ?? this.keepInfoJson,
+      playlistEnd: playlistEnd ?? this.playlistEnd,
+    );
+  }
+
+  Map<String, String> toMap() => {
+    'libraryRoot': libraryRoot,
+    'pathTemplate': pathTemplate,
+    'audioFormat': audioFormat,
+    'audioQuality': audioQuality,
+    'concurrency': '$concurrency',
+    'proxy': proxy,
+    'cookiesFile': cookiesFile,
+    'cookiesFromBrowser': cookiesFromBrowser,
+    'musicBrainzUserAgent': musicBrainzUserAgent,
+    'lyricsEnabled': '$lyricsEnabled',
+    'keepInfoJson': '$keepInfoJson',
+    if (playlistEnd != null) 'playlistEnd': '$playlistEnd',
+  };
+
+  static CompanionSettings fromMap(Map<String, String> map) {
+    const defaults = CompanionSettings();
+    bool flag(String key, bool fallback) =>
+        map[key] == null ? fallback : map[key] == 'true';
+    int? number(String key) => map[key] == null ? null : int.tryParse(map[key]!);
+    return CompanionSettings(
+      libraryRoot: map['libraryRoot'] ?? defaults.libraryRoot,
+      pathTemplate: map['pathTemplate'] ?? defaults.pathTemplate,
+      audioFormat: map['audioFormat'] ?? defaults.audioFormat,
+      audioQuality: map['audioQuality'] ?? defaults.audioQuality,
+      concurrency: (number('concurrency') ?? defaults.concurrency).clamp(1, 3),
+      proxy: map['proxy'] ?? defaults.proxy,
+      cookiesFile: map['cookiesFile'] ?? defaults.cookiesFile,
+      cookiesFromBrowser:
+          map['cookiesFromBrowser'] ?? defaults.cookiesFromBrowser,
+      musicBrainzUserAgent:
+          map['musicBrainzUserAgent'] ?? defaults.musicBrainzUserAgent,
+      lyricsEnabled: flag('lyricsEnabled', defaults.lyricsEnabled),
+      keepInfoJson: flag('keepInfoJson', defaults.keepInfoJson),
+      playlistEnd: number('playlistEnd'),
+    );
+  }
+
+  String toJson() => jsonEncode(toMap());
+
+  static CompanionSettings fromJson(String value) {
+    final decoded = jsonDecode(value);
+    if (decoded is! Map) return const CompanionSettings();
+    return fromMap(
+      decoded.map((key, value) => MapEntry('$key', value?.toString() ?? '')),
+    );
+  }
+}
+
+class SettingsRepository {
+  SettingsRepository(this.db);
+
+  final AppDatabase db;
+
+  Future<CompanionSettings> load() async {
+    final rows = await db.select(db.settingsEntries).get();
+    return CompanionSettings.fromMap({
+      for (final row in rows) row.key: row.value,
+    });
+  }
+
+  Future<void> save(CompanionSettings settings) async {
+    await db.transaction(() async {
+      for (final entry in settings.toMap().entries) {
+        await db.into(db.settingsEntries).insertOnConflictUpdate(
+          SettingsEntriesCompanion.insert(
+            key: entry.key,
+            value: entry.value,
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> set(String key, String value) async {
+    await db.into(db.settingsEntries).insertOnConflictUpdate(
+      SettingsEntriesCompanion.insert(key: key, value: value),
+    );
+  }
+
+  Future<String?> get(String key) async {
+    final row = await (db.select(
+      db.settingsEntries,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
+    return row?.value;
+  }
+}
