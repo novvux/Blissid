@@ -1,0 +1,14 @@
+{
+  "invocationInfo": {
+    "hostname": "fixture"
+  },
+  "result": {
+    "artist": {
+      "id": 1001,
+      "name": "Fixture Artist",
+      "genres": [
+        "pop"
+      ]
+    }
+  }
+}

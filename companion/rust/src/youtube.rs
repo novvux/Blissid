@@ -21,6 +21,20 @@ pub const DOWNLOAD_PROGRESS_FILE: &str = ".blissid-download-progress";
 pub const DOWNLOAD_CANCEL_FILE: &str = ".blissid-download-cancel";
 pub const DOWNLOAD_LOG_FILE: &str = ".blissid-download-log";
 
+/// yt-dlp YouTube player clients to request, in fallback order. This yt-dlp
+/// release dropped the older embedded/music clients; `visionos` and
+/// `android_vr` still work without cookies and without a JS runtime, while the
+/// default web clients often hit YouTube's "Sign in to confirm you're not a
+/// bot" wall from datacenter IPs. When the user supplies `--cookies` they
+/// still take precedence inside yt-dlp.
+pub const YOUTUBE_PLAYER_CLIENTS: &str = "visionos,android_vr";
+
+/// Adds the YouTube extractor options used by both resolution and download.
+fn push_youtube_extractor_args(args: &mut Vec<String>) {
+    args.push("--extractor-args".into());
+    args.push(format!("youtube:player_client={YOUTUBE_PLAYER_CLIENTS}"));
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaylistEntry {
     pub video_id: String,
@@ -333,6 +347,7 @@ pub fn resolve_playlist(
         args.push("--playlist-end".into());
         args.push(end.to_string());
     }
+    push_youtube_extractor_args(&mut args);
     push_network_args(&mut args, cookies_file, proxy);
     args.push(url.into());
     let output = crate::media::run("yt-dlp", &args)?;
@@ -473,6 +488,7 @@ fn download_with_program(
         "-o".into(),
         template.to_string_lossy().into_owned(),
     ];
+    push_youtube_extractor_args(&mut args);
     push_network_args(&mut args, cookies_file, proxy);
     if let Some(browser) = cookies_from_browser.filter(|b| !b.is_empty()) {
         args.push("--cookies-from-browser".into());
@@ -779,6 +795,20 @@ mod tests {
           "entries":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#;
         assert!(parse_playlist_json(json, None).unwrap().truncated);
         assert!(parse_playlist_json(json, Some(1)).unwrap().truncated);
+    }
+
+    #[test]
+    fn requests_forgiving_youtube_clients() {
+        let mut args = Vec::new();
+        push_youtube_extractor_args(&mut args);
+        assert_eq!(
+            args,
+            vec![
+                "--extractor-args".to_owned(),
+                format!("youtube:player_client={YOUTUBE_PLAYER_CLIENTS}"),
+            ]
+        );
+        assert!(YOUTUBE_PLAYER_CLIENTS.contains("visionos"));
     }
 
     #[test]

@@ -15,6 +15,12 @@ const destinations = <Destination>[
   Destination('/import', 'Import', Icons.playlist_add_outlined, Icons.playlist_add),
   Destination('/queue', 'Queue', Icons.download_outlined, Icons.download),
   Destination(
+    '/subscriptions',
+    'Subscriptions',
+    Icons.subscriptions_outlined,
+    Icons.subscriptions,
+  ),
+  Destination(
     '/library',
     'Library',
     Icons.library_music_outlined,
@@ -32,9 +38,10 @@ class AppShell extends StatelessWidget {
 
   int get _index {
     if (_under(location, '/queue')) return 1;
-    if (_under(location, '/library')) return 2;
-    if (_under(location, '/sync')) return 3;
-    if (_under(location, '/settings')) return 4;
+    if (_under(location, '/subscriptions')) return 2;
+    if (_under(location, '/library')) return 3;
+    if (_under(location, '/sync')) return 4;
+    if (_under(location, '/settings')) return 5;
     return 0;
   }
 

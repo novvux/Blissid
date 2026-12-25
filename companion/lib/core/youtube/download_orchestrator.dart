@@ -16,6 +16,7 @@ import '../lyrics/lyrics_matcher.dart';
 import '../lyrics/lyrics_service.dart';
 import '../metadata/metadata_service.dart';
 import '../rust/rust_core.dart';
+import '../vectors/track_feature_service.dart';
 import '../settings/companion_settings.dart';
 import '../util/app_log.dart';
 import 'download_backend.dart';
@@ -46,6 +47,7 @@ class ImportPlanOptions {
     this.rangeEnd,
     this.lyricsEnabled,
     this.treatAsAlbum = false,
+    this.preserveTags = false,
   });
 
   final CompanionSettings settings;
@@ -53,6 +55,10 @@ class ImportPlanOptions {
   final int? rangeEnd;
   final bool? lyricsEnabled;
   final bool treatAsAlbum;
+
+  /// When true (Yandex Music downloads) the source tool already wrote tags,
+  /// cover art and lyrics; skip MusicBrainz/LRCLIB and re-tagging.
+  final bool preserveTags;
 }
 
 /// Owns the per-entry pipeline: state transitions in transactions, bounded
@@ -70,6 +76,7 @@ class DownloadOrchestrator {
     required this.log,
     required this.supportDirectory,
     this.lrc = const LrcWriter(),
+    this.featureService,
   });
 
   final AppDatabase db;
@@ -82,6 +89,10 @@ class DownloadOrchestrator {
   final AppLog log;
   final Directory supportDirectory;
   final LrcWriter lrc;
+
+  /// Optional bliss analysis run after a track is published; failures are
+  /// logged and never fail the import entry.
+  final TrackFeatureService? featureService;
   final _uuid = const Uuid();
 
   final _progressController = StreamController<EntryProgress>.broadcast();
@@ -109,6 +120,7 @@ class DownloadOrchestrator {
       'audioQuality': plan.settings.audioQuality,
       'lyricsEnabled': plan.lyricsEnabled ?? plan.settings.lyricsEnabled,
       'treatAsAlbum': plan.treatAsAlbum,
+      'preserveTags': plan.preserveTags,
       'keepInfoJson': plan.settings.keepInfoJson,
       'proxy': plan.settings.proxy,
       'cookiesFile': plan.settings.cookiesFile,
@@ -492,17 +504,21 @@ class DownloadOrchestrator {
           final existing = entry.trackId == null
               ? null
               : await _track(entry.trackId!);
-          enrichment = await metadata.enrich(
-            info: raw,
-            workDir: workDir,
-            treatAsAlbum: options.treatAsAlbum,
-            playlistTitle: playlist.title,
-            playlistUploader: playlist.channel,
-            existing: existing == null ? null : _toMetadata(existing),
-            manualFields: existing == null
-                ? const {}
-                : _manualFields(existing.metadataSourceJson),
-          );
+          if (options.preserveTags) {
+            enrichment = await _preserveEnrichment(entry, workDir, audioPath);
+          } else {
+            enrichment = await metadata.enrich(
+              info: raw,
+              workDir: workDir,
+              treatAsAlbum: options.treatAsAlbum,
+              playlistTitle: playlist.title,
+              playlistUploader: playlist.channel,
+              existing: existing == null ? null : _toMetadata(existing),
+              manualFields: existing == null
+                  ? const {}
+                  : _manualFields(existing.metadataSourceJson),
+            );
+          }
           if (state.stage! < EntryState.metadataMatched.stage!) {
             await _transition(
               entryId,
@@ -526,41 +542,49 @@ class DownloadOrchestrator {
       state = EntryState.fromWire(entry.state);
 
       // Lyrics are fetched before tagging so the plain text can be embedded.
+      // Yandex tracks already carry binary-written lyrics/cover/tags.
       var lyricsMatch = const LyricsMatchHolder(null, null);
-      if (state.stage! < EntryState.done.stage!) {
+      if (options.preserveTags) {
+        enrichment ??= await _preserveEnrichment(entry, workDir, audioPath);
+      } else if (state.stage! < EntryState.done.stage!) {
         enrichment ??= await _reenrich(entry, playlist, options, workDir);
         lyricsMatch = await _maybeFetchLyrics(enrichment.metadata, options);
       }
       final enriched = enrichment!;
 
       if (state.stage! < EntryState.tagged.stage!) {
-        try {
-          await rust.writeAudioTags(
-            path: audioPath,
-            tags: ffi.TagSetDto(
-              title: enriched.metadata.title,
-              artists: enriched.metadata.artists,
-              album: enriched.metadata.album,
-              albumArtists: [enriched.metadata.albumArtist],
-              genres: enriched.metadata.genre == null
-                  ? null
-                  : [enriched.metadata.genre!],
-              year: enriched.metadata.year,
-              trackNumber: enriched.metadata.trackNo,
-              discNumber: enriched.metadata.discNo,
-              lyrics: lyricsMatch.match?.result.plainLyrics,
-            ),
-            coverPath: enriched.metadata.artworkPath,
-          );
+        if (options.preserveTags) {
+          // The source file is already fully tagged; do not rewrite it.
           await _transition(entryId, EntryState.tagged);
-        } on Object catch (error) {
-          await _transition(
-            entryId,
-            EntryState.tagFailed,
-            errorCode: 'tag_failed',
-            errorMessage: error.toString(),
-          );
-          return;
+        } else {
+          try {
+            await rust.writeAudioTags(
+              path: audioPath,
+              tags: ffi.TagSetDto(
+                title: enriched.metadata.title,
+                artists: enriched.metadata.artists,
+                album: enriched.metadata.album,
+                albumArtists: [enriched.metadata.albumArtist],
+                genres: enriched.metadata.genre == null
+                    ? null
+                    : [enriched.metadata.genre!],
+                year: enriched.metadata.year,
+                trackNumber: enriched.metadata.trackNo,
+                discNumber: enriched.metadata.discNo,
+                lyrics: lyricsMatch.match?.result.plainLyrics,
+              ),
+              coverPath: enriched.metadata.artworkPath,
+            );
+            await _transition(entryId, EntryState.tagged);
+          } on Object catch (error) {
+            await _transition(
+              entryId,
+              EntryState.tagFailed,
+              errorCode: 'tag_failed',
+              errorMessage: error.toString(),
+            );
+            return;
+          }
         }
       }
 
@@ -598,7 +622,9 @@ class DownloadOrchestrator {
 
       final trackId = entry.trackId ?? _uuid.v4();
       final entryVideoId = entry.videoId;
-      final entryVideoUrl = _videoUrl(entry);
+      final entryVideoUrl = options.preserveTags
+          ? 'https://music.yandex.ru/track/${entry.videoId}'
+          : _videoUrl(entry);
       final now = DateTime.now();
       await db.transaction(() async {
         await db.into(db.tracks).insertOnConflictUpdate(
@@ -659,6 +685,13 @@ class DownloadOrchestrator {
               ),
             );
       });
+      if (featureService != null) {
+        try {
+          await featureService!.analyzeTrack(trackId);
+        } on Object catch (error) {
+          await log.write('Feature analysis for $trackId failed: $error');
+        }
+      }
       await log.write('Entry $entryId done -> ${published.relativePath}');
     } on Object catch (error, stack) {
       await log.write('Entry $entryId crashed: $error\n$stack');
@@ -671,6 +704,76 @@ class DownloadOrchestrator {
     } finally {
       _processing.remove(entryId);
     }
+  }
+
+  static String? _firstNonEmptyText(List<String?> values) {
+    for (final value in values) {
+      if (value != null && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  /// Metadata for files whose tags/cover/lyrics were already written by the
+  /// downloader (Yandex Music). Uses only the info JSON and audio file; skips
+  /// MusicBrainz/LRCLIB and never re-tags the audio.
+  Future<EnrichmentResult> _preserveEnrichment(
+    PlaylistEntry entry,
+    String workDir,
+    String audioPath,
+  ) async {
+    final infoJson = await _readInfoJson(workDir);
+    final raw = RawTrackInfo.fromInfoJson(
+      infoJson,
+      videoId: entry.videoId,
+      fallbackTitle: entry.rawTitle,
+      fallbackDurationMs: entry.durationSec == null
+          ? null
+          : entry.durationSec! * 1000,
+      position: entry.position - 1,
+    );
+    String? artworkPath;
+    try {
+      final coverPath = p.join(workDir, 'cover.jpg');
+      if (await rust.extractArtwork(audioPath, coverPath)) {
+        artworkPath = coverPath;
+      }
+    } on Object {
+      artworkPath = null;
+    }
+    final artistLine =
+        _firstNonEmptyText([raw.artist, raw.uploader]) ?? 'Unknown Artist';
+    final albumArtist =
+        _firstNonEmptyText([raw.albumArtist, raw.uploader, raw.artist]) ??
+        artistLine;
+    final metadata = TrackMetadata(
+      videoId: entry.videoId,
+      title: raw.title,
+      artists: [artistLine],
+      album: raw.album ?? 'Unknown Album',
+      albumArtist: albumArtist,
+      trackNo: raw.trackNo ?? entry.position,
+      discNo: 1,
+      year: raw.year,
+      genre: raw.genre,
+      durationMs:
+          raw.durationMs ??
+          (entry.durationSec == null ? 0 : entry.durationSec! * 1000),
+      artworkPath: artworkPath,
+      sourceUrl: 'https://music.yandex.ru/track/${entry.videoId}',
+      metadataSource: {
+        'title': 'yandex',
+        'artist': 'yandex',
+        'album': 'yandex',
+        'albumArtist': 'yandex',
+        if (raw.year != null) 'year': 'yandex',
+        if (raw.genre != null) 'genre': 'yandex',
+      },
+    );
+    return EnrichmentResult(
+      metadata: metadata,
+      confidence: 1.0,
+      needsReview: false,
+    );
   }
 
   Future<EnrichmentResult> _reenrich(
@@ -774,7 +877,9 @@ class DownloadOrchestrator {
           title: entry.rawTitle,
           uploader: entry.rawUploader,
           durationSec: entry.durationSec,
-          url: _videoUrl(entry),
+          url: options.preserveTags
+              ? 'https://music.yandex.ru/track/${entry.videoId}'
+              : _videoUrl(entry),
           availability: 'available',
         ),
         workDir: workDir,
@@ -1033,6 +1138,7 @@ class _Options {
     required this.audioQuality,
     required this.lyricsEnabled,
     required this.treatAsAlbum,
+    required this.preserveTags,
     required this.keepInfoJson,
     required this.proxy,
     required this.cookiesFile,
@@ -1043,6 +1149,7 @@ class _Options {
   final String audioQuality;
   final bool lyricsEnabled;
   final bool treatAsAlbum;
+  final bool preserveTags;
   final bool keepInfoJson;
   final String proxy;
   final String cookiesFile;
@@ -1061,6 +1168,7 @@ class _Options {
       audioQuality: map['audioQuality'] as String? ?? '0',
       lyricsEnabled: map['lyricsEnabled'] as bool? ?? true,
       treatAsAlbum: map['treatAsAlbum'] as bool? ?? false,
+      preserveTags: map['preserveTags'] as bool? ?? false,
       keepInfoJson: map['keepInfoJson'] as bool? ?? true,
       proxy: map['proxy'] as String? ?? '',
       cookiesFile: map['cookiesFile'] as String? ?? '',

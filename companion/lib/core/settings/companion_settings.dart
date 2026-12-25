@@ -20,6 +20,8 @@ class CompanionSettings {
         'BlissidCompanion/1.0 ( https://github.com/novvux/blissid )',
     this.lyricsEnabled = true,
     this.keepInfoJson = true,
+    this.yandexToken = '',
+    this.yandexDownloaderPath = '',
     this.playlistEnd,
   });
 
@@ -34,6 +36,13 @@ class CompanionSettings {
   final String musicBrainzUserAgent;
   final bool lyricsEnabled;
   final bool keepInfoJson;
+
+  /// OAuth token for api.music.yandex.net. Never print or log it.
+  final String yandexToken;
+
+  /// Explicit path to `yandex_music_downloader`; empty means PATH or
+  /// `~/.local/bin/yandex_music_downloader`.
+  final String yandexDownloaderPath;
   final int? playlistEnd;
 
   CompanionSettings copyWith({
@@ -48,6 +57,8 @@ class CompanionSettings {
     String? musicBrainzUserAgent,
     bool? lyricsEnabled,
     bool? keepInfoJson,
+    String? yandexToken,
+    String? yandexDownloaderPath,
     int? playlistEnd,
   }) {
     return CompanionSettings(
@@ -63,6 +74,9 @@ class CompanionSettings {
           musicBrainzUserAgent ?? this.musicBrainzUserAgent,
       lyricsEnabled: lyricsEnabled ?? this.lyricsEnabled,
       keepInfoJson: keepInfoJson ?? this.keepInfoJson,
+      yandexToken: yandexToken ?? this.yandexToken,
+      yandexDownloaderPath:
+          yandexDownloaderPath ?? this.yandexDownloaderPath,
       playlistEnd: playlistEnd ?? this.playlistEnd,
     );
   }
@@ -79,6 +93,8 @@ class CompanionSettings {
     'musicBrainzUserAgent': musicBrainzUserAgent,
     'lyricsEnabled': '$lyricsEnabled',
     'keepInfoJson': '$keepInfoJson',
+    'yandexToken': yandexToken,
+    'yandexDownloaderPath': yandexDownloaderPath,
     if (playlistEnd != null) 'playlistEnd': '$playlistEnd',
   };
 
@@ -101,6 +117,9 @@ class CompanionSettings {
           map['musicBrainzUserAgent'] ?? defaults.musicBrainzUserAgent,
       lyricsEnabled: flag('lyricsEnabled', defaults.lyricsEnabled),
       keepInfoJson: flag('keepInfoJson', defaults.keepInfoJson),
+      yandexToken: map['yandexToken'] ?? defaults.yandexToken,
+      yandexDownloaderPath:
+          map['yandexDownloaderPath'] ?? defaults.yandexDownloaderPath,
       playlistEnd: number('playlistEnd'),
     );
   }

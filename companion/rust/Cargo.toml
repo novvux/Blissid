@@ -11,6 +11,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
+blissid-core = { git = "https://github.com/novvux/blissid-engine.git", rev = "3d7b0d140024d213a467de3c59d83712680e154b", features = ["analysis"] }
 lofty = "0.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:blissid_companion/core/library/library_file_system.dart';
 import 'package:blissid_companion/core/rust/rust_core.dart';
@@ -90,11 +91,48 @@ class FakeDownloadBackend implements DownloadBackend {
 }
 
 class FakeRustCore implements RustCore {
+  FakeRustCore({this.analyzeFeatures, this.analyzeError, this.analyzeFails});
+
+  /// When set, returned verbatim for every analysis call.
+  final List<double>? analyzeFeatures;
+  final Object? analyzeError;
+
+  /// Optional per-path failure hook (e.g. to simulate one undecodable file).
+  final bool Function(String path)? analyzeFails;
+
+  int analyzeCalls = 0;
+  final List<String> analyzedPaths = [];
+  final List<bool> analyzedIsOpus = [];
+
   @override
   bool get isAvailable => true;
 
   @override
-  Future<void> initialize() async {}
+  Future<void> initialize({String? libraryPath}) async {}
+
+  @override
+  Future<Float32List> analyzeAudioFile({
+    required String path,
+    required bool isOpus,
+  }) async {
+    analyzeCalls++;
+    analyzedPaths.add(path);
+    analyzedIsOpus.add(isOpus);
+    if (analyzeFails?.call(path) ?? false) {
+      throw StateError('fake analysis failure for $path');
+    }
+    if (analyzeError != null) throw analyzeError!;
+    if (analyzeFeatures != null) {
+      return Float32List.fromList(analyzeFeatures!);
+    }
+    final seed = path.codeUnits.fold<int>(0, (sum, unit) => sum + unit) % 997;
+    return Float32List.fromList(
+      List<double>.generate(
+        23,
+        (index) => ((seed + index * 7) % 1000) / 1000.0,
+      ),
+    );
+  }
 
   @override
   Future<Map<String, String>> readInfoJson(String path) async {

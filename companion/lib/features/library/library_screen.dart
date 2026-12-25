@@ -11,6 +11,7 @@ import '../../core/db/app_database.dart';
 import '../../core/library/library_writer.dart';
 import '../../core/library/track_mapping.dart';
 import '../../core/metadata/metadata_service.dart';
+import '../../core/vectors/portable_recommendations.dart';
 import '../common/widgets.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -23,6 +24,9 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   final _search = TextEditingController();
   String _query = '';
+  bool _vectorBusy = false;
+  double _vectorProgress = 0;
+  String? _vectorStatus;
 
   @override
   void dispose() {
@@ -187,6 +191,65 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
   }
 
+  /// Analyses every unanalysed library track with blissid-core and writes a
+  /// `PortableRecommendations` JSON the Android player can import.
+  Future<void> _analyzeAndExport() async {
+    if (_vectorBusy) return;
+    setState(() {
+      _vectorBusy = true;
+      _vectorProgress = 0;
+      _vectorStatus = 'Analyzing library…';
+    });
+    try {
+      final service = ref.read(trackFeatureServiceProvider);
+      final report = await service.analyzeLibrary(
+        onProgress: (progress) {
+          if (!mounted) return;
+          setState(() {
+            _vectorProgress = progress.total == 0
+                ? 1
+                : progress.processed / progress.total;
+            _vectorStatus =
+                'Analyzing ${progress.processed}/${progress.total}… '
+                '${progress.lastTitle ?? ''}';
+          });
+        },
+      );
+      final document = await buildPortableRecommendations(
+        ref.read(databaseProvider),
+      );
+      final settings = await ref.read(companionSettingsProvider.future);
+      final path = defaultPortableExportPath(
+        libraryRoot: settings.libraryRoot,
+      );
+      final file = await writePortableRecommendations(document, path);
+      if (!mounted) return;
+      setState(() {
+        _vectorProgress = 1;
+        _vectorStatus =
+            'Exported ${document.tracks.length} tracks'
+            '${report.failed > 0 ? ' (${report.failed} analysis failed)' : ''}'
+            ' → ${file.path}';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Exported ${document.tracks.length} tracks for Blissid to '
+            '${file.path}',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() => _vectorStatus = 'Failed: ${friendlyError(error)}');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(friendlyError(error))),
+      );
+    } finally {
+      if (mounted) setState(() => _vectorBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tracks = ref.watch(tracksProvider).asData?.value ?? const <Track>[];
@@ -233,6 +296,43 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         },
                       ),
               ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _vectorBusy ? null : _analyzeAndExport,
+                  icon: _vectorBusy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome),
+                  label: Text(
+                    _vectorBusy
+                        ? 'Analyzing & exporting…'
+                        : 'Analyze & export for Blissid',
+                  ),
+                ),
+                if (_vectorStatus != null) ...[
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                    value: _vectorProgress.clamp(0.0, 1.0),
+                    minHeight: 4,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _vectorStatus!,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ],
             ),
           ),
           Expanded(

@@ -32,7 +32,10 @@ paste a YouTube playlist URL
    metadata or lyrics, export M3U.
 4. **Track** – editable fields, cover preview, lyrics, per-field provenance,
    source URL, LRCLIB search, paste lyrics, re-tag on save.
-5. **Settings** – library root, path template, format/quality, concurrency,
+5. **Subscriptions** – followed YouTube channels, add by channel URL, enable /
+   pause, remove, "Check now" with live progress; new uploads are queued
+   through the import pipeline.
+6. **Settings** – library root, path template, format/quality, concurrency,
    proxy, cookies, MusicBrainz User-Agent, diagnostics, clear cache.
 
 ## Pipeline
@@ -148,6 +151,79 @@ Regenerate the bridge after changing `rust/src/api.rs`:
 ```bash
 flutter_rust_bridge_codegen generate
 ```
+
+## Yandex Music
+
+`music.yandex.ru` album, track, artist and user-playlist links are accepted by
+the import screen and the CLIs. Downloads use the bundled
+`yandex_music_downloader` binary (put it in `~/.local/bin` or set the path in
+Settings → Yandex Music) and an OAuth token (Settings → Yandex Music, or
+`--token` on the CLI; the token is never printed). The downloader writes tags,
+cover art and synced lyrics itself, so those files are not re-tagged through
+MusicBrainz/LRCLIB. Format mapping: `flac` → 4 (FLAC), `opus`/`m4a`/`mp3` → 3
+(best lossy: AAC 256 / MP3 320; the downloader has no Opus).
+
+```bash
+fvm dart run tool/import_cli.dart https://music.yandex.ru/album/<id> --token <oauth>
+fvm dart run tool/watch_cli.dart add https://music.yandex.ru/artist/<id>
+fvm dart run tool/watch_cli.dart check --token <oauth>
+```
+
+## Bliss vectors and phone export
+
+The **Library** screen has an **Analyze & export for Blissid** action and the
+same flow is available headless:
+
+```bash
+fvm dart run tool/vectors_cli.dart analyze   # fill missing track_features
+fvm dart run tool/vectors_cli.dart analyze --force
+fvm dart run tool/vectors_cli.dart export --out portable_recommendations.json
+fvm dart run tool/vectors_cli.dart export --adb-push /sdcard/Download
+```
+
+Analysis uses the same `blissid-core` engine and git revision as the Android
+player (`features = ["analysis"]`) through a flutter_rust_bridge call, so the
+vectors match the phone's. Opus files are decoded through `ffmpeg` into float
+PCM on desktop (blissid-core's Opus path is Android-only), then analysed by the
+same Symphonia/bliss path. Results are stored in `track_features` (JSON vector,
+engine version, timestamp); every finished import is analysed automatically and
+an analysis failure never fails the import. The export is a version 1
+`PortableRecommendations` JSON with `title`, `artists`, `album` (omitted when
+unknown/null), `durationMs` and the 23 `features`, ready for the player's
+Preferences → Data → Import portable recommendations. Default output path is
+`~/Download/blissid-recommendations.json`.
+
+## Automatic subscription checks (systemd user timer)
+
+Follow YouTube channels from the **Subscriptions** screen or the headless
+`watch_cli`:
+
+```bash
+fvm dart run tool/watch_cli.dart add https://www.youtube.com/@somechannel
+fvm dart run tool/watch_cli.dart list
+fvm dart run tool/watch_cli.dart check            # idempotent; new uploads only
+fvm dart run tool/watch_cli.dart check --dry-run  # show what would be queued
+```
+
+`check` fetches each channel's recent `/videos` listing (last 30 by default,
+configurable with `--limit` on `add`), skips already seen video ids and queues
+new tracks through the same pipeline as a manual import. Sheets/Shorts can be
+ignored with `--min-duration 60` on `add`.
+
+The repository ships user units for a check every 6 hours:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp tool/systemd/blissid-watch.service tool/systemd/blissid-watch.timer ~/.config/systemd/user/
+# if the repo is not at ~/work/Blissid, edit WorkingDirectory in the service first
+systemctl --user daemon-reload
+systemctl --user enable --now blissid-watch.timer
+journalctl --user -u blissid-watch.service -f
+```
+
+The timer uses the same on-disk database as the desktop app
+(`~/.local/share/blissid_companion/blissid_companion.sqlite`), so subscriptions
+added in the GUI are checked by the timer and results show up in the GUI.
 
 ## Scope and removed features
 

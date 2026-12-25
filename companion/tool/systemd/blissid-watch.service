@@ -1,0 +1,14 @@
+[Unit]
+Description=Blissid Companion subscription check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust WorkingDirectory if the repository is not in ~/work/Blissid.
+WorkingDirectory=%h/work/Blissid/companion
+# yt-dlp/ffmpeg/ffprobe live in ~/.local/bin; fvm sets up Flutter/Dart.
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/fvm dart run tool/watch_cli.dart check
+TimeoutStartSec=2h
+Nice=10

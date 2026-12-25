@@ -29,6 +29,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _cookies = TextEditingController();
   final _cookiesFromBrowser = TextEditingController();
   final _userAgent = TextEditingController();
+  final _yandexToken = TextEditingController();
+  final _yandexDownloader = TextEditingController();
   String _root = '';
   String _format = 'opus';
   int _concurrency = 1;
@@ -214,6 +216,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _cookies.dispose();
     _cookiesFromBrowser.dispose();
     _userAgent.dispose();
+    _yandexToken.dispose();
+    _yandexDownloader.dispose();
     super.dispose();
   }
 
@@ -227,6 +231,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _cookies.text = settings.cookiesFile;
     _cookiesFromBrowser.text = settings.cookiesFromBrowser;
     _userAgent.text = settings.musicBrainzUserAgent;
+    _yandexToken.text = settings.yandexToken;
+    _yandexDownloader.text = settings.yandexDownloaderPath;
     _format = settings.audioFormat;
     _concurrency = settings.concurrency.clamp(1, 3);
     _lyrics = settings.lyricsEnabled;
@@ -258,6 +264,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       musicBrainzUserAgent: _userAgent.text.trim().isEmpty
           ? const CompanionSettings().musicBrainzUserAgent
           : _userAgent.text.trim(),
+      yandexToken: _yandexToken.text.trim(),
+      yandexDownloaderPath: _yandexDownloader.text.trim(),
       lyricsEnabled: _lyrics,
       keepInfoJson: _keepInfoJson,
     );
@@ -515,6 +523,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   onChanged: (_) => _markDirty(),
                   decoration: const InputDecoration(
                     labelText: 'MusicBrainz User-Agent',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SectionCard(
+            title: 'Yandex Music',
+            subtitle:
+                'Token stays in the local database and is never printed. '
+                'Used for Yandex Music links and artist subscriptions.',
+            child: Column(
+              children: [
+                TextField(
+                  controller: _yandexToken,
+                  obscureText: true,
+                  onChanged: (_) => _markDirty(),
+                  decoration: const InputDecoration(
+                    labelText: 'Yandex Music OAuth token',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _yandexDownloader,
+                  onChanged: (_) => _markDirty(),
+                  decoration: const InputDecoration(
+                    labelText: 'yandex_music_downloader path (optional)',
+                    hintText: 'empty = PATH or ~/.local/bin',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),

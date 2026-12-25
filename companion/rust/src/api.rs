@@ -2,6 +2,7 @@
 //! flutter_rust_bridge surface. Keep this module deliberately small and flat:
 //! plain structs, strings and vectors only.
 
+use crate::analysis;
 use crate::hashing;
 use crate::media;
 use crate::tagging::{self, TagSet};
@@ -322,4 +323,12 @@ pub fn external_tool_versions() -> ToolVersionsDto {
         ffprobe: get("ffprobe:"),
         yt_dlp: get("yt-dlp:"),
     }
+}
+
+
+/// Decodes an audio file and returns its Blissid feature vector (23 floats).
+/// `is_opus` selects the built-in Opus path on Android; on desktop the
+/// wrapper transparently decodes Opus through ffmpeg first.
+pub fn analyze_audio_file(path: String, is_opus: bool) -> Result<Vec<f32>, String> {
+    analysis::analyze_file(&path, is_opus).map_err(String::from)
 }

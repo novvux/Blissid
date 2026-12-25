@@ -3234,6 +3234,1648 @@ class SettingsEntriesCompanion extends UpdateCompanion<SettingsEntry> {
   }
 }
 
+class $SubscriptionsTable extends Subscriptions
+    with TableInfo<$SubscriptionsTable, Subscription> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SubscriptionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _refMeta = const VerificationMeta('ref');
+  @override
+  late final GeneratedColumn<String> ref = GeneratedColumn<String>(
+    'ref',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  @override
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _enabledMeta = const VerificationMeta(
+    'enabled',
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _sourceLimitMeta = const VerificationMeta(
+    'sourceLimit',
+  );
+  @override
+  late final GeneratedColumn<int> sourceLimit = GeneratedColumn<int>(
+    'source_limit',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(30),
+  );
+  static const VerificationMeta _minDurationSecMeta = const VerificationMeta(
+    'minDurationSec',
+  );
+  @override
+  late final GeneratedColumn<int> minDurationSec = GeneratedColumn<int>(
+    'min_duration_sec',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastCheckedAtMeta = const VerificationMeta(
+    'lastCheckedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastCheckedAt =
+      GeneratedColumn<DateTime>(
+        'last_checked_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    source,
+    ref,
+    displayName,
+    enabled,
+    sourceLimit,
+    minDurationSec,
+    lastCheckedAt,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'subscriptions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Subscription> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('ref')) {
+      context.handle(
+        _refMeta,
+        ref.isAcceptableOrUnknown(data['ref']!, _refMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_refMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('enabled')) {
+      context.handle(
+        _enabledMeta,
+        enabled.isAcceptableOrUnknown(data['enabled']!, _enabledMeta),
+      );
+    }
+    if (data.containsKey('source_limit')) {
+      context.handle(
+        _sourceLimitMeta,
+        sourceLimit.isAcceptableOrUnknown(
+          data['source_limit']!,
+          _sourceLimitMeta,
+        ),
+      );
+    }
+    if (data.containsKey('min_duration_sec')) {
+      context.handle(
+        _minDurationSecMeta,
+        minDurationSec.isAcceptableOrUnknown(
+          data['min_duration_sec']!,
+          _minDurationSecMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_checked_at')) {
+      context.handle(
+        _lastCheckedAtMeta,
+        lastCheckedAt.isAcceptableOrUnknown(
+          data['last_checked_at']!,
+          _lastCheckedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {source, ref},
+  ];
+  @override
+  Subscription map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Subscription(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      ref: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ref'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      )!,
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      sourceLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}source_limit'],
+      )!,
+      minDurationSec: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}min_duration_sec'],
+      )!,
+      lastCheckedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_checked_at'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SubscriptionsTable createAlias(String alias) {
+    return $SubscriptionsTable(attachedDatabase, alias);
+  }
+}
+
+class Subscription extends DataClass implements Insertable<Subscription> {
+  final String id;
+  final String source;
+  final String ref;
+  final String displayName;
+  final bool enabled;
+  final int sourceLimit;
+  final int minDurationSec;
+  final DateTime? lastCheckedAt;
+  final DateTime createdAt;
+  const Subscription({
+    required this.id,
+    required this.source,
+    required this.ref,
+    required this.displayName,
+    required this.enabled,
+    required this.sourceLimit,
+    required this.minDurationSec,
+    this.lastCheckedAt,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['source'] = Variable<String>(source);
+    map['ref'] = Variable<String>(ref);
+    map['display_name'] = Variable<String>(displayName);
+    map['enabled'] = Variable<bool>(enabled);
+    map['source_limit'] = Variable<int>(sourceLimit);
+    map['min_duration_sec'] = Variable<int>(minDurationSec);
+    if (!nullToAbsent || lastCheckedAt != null) {
+      map['last_checked_at'] = Variable<DateTime>(lastCheckedAt);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  SubscriptionsCompanion toCompanion(bool nullToAbsent) {
+    return SubscriptionsCompanion(
+      id: Value(id),
+      source: Value(source),
+      ref: Value(ref),
+      displayName: Value(displayName),
+      enabled: Value(enabled),
+      sourceLimit: Value(sourceLimit),
+      minDurationSec: Value(minDurationSec),
+      lastCheckedAt: lastCheckedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastCheckedAt),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory Subscription.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Subscription(
+      id: serializer.fromJson<String>(json['id']),
+      source: serializer.fromJson<String>(json['source']),
+      ref: serializer.fromJson<String>(json['ref']),
+      displayName: serializer.fromJson<String>(json['displayName']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      sourceLimit: serializer.fromJson<int>(json['sourceLimit']),
+      minDurationSec: serializer.fromJson<int>(json['minDurationSec']),
+      lastCheckedAt: serializer.fromJson<DateTime?>(json['lastCheckedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'source': serializer.toJson<String>(source),
+      'ref': serializer.toJson<String>(ref),
+      'displayName': serializer.toJson<String>(displayName),
+      'enabled': serializer.toJson<bool>(enabled),
+      'sourceLimit': serializer.toJson<int>(sourceLimit),
+      'minDurationSec': serializer.toJson<int>(minDurationSec),
+      'lastCheckedAt': serializer.toJson<DateTime?>(lastCheckedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  Subscription copyWith({
+    String? id,
+    String? source,
+    String? ref,
+    String? displayName,
+    bool? enabled,
+    int? sourceLimit,
+    int? minDurationSec,
+    Value<DateTime?> lastCheckedAt = const Value.absent(),
+    DateTime? createdAt,
+  }) => Subscription(
+    id: id ?? this.id,
+    source: source ?? this.source,
+    ref: ref ?? this.ref,
+    displayName: displayName ?? this.displayName,
+    enabled: enabled ?? this.enabled,
+    sourceLimit: sourceLimit ?? this.sourceLimit,
+    minDurationSec: minDurationSec ?? this.minDurationSec,
+    lastCheckedAt: lastCheckedAt.present
+        ? lastCheckedAt.value
+        : this.lastCheckedAt,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  Subscription copyWithCompanion(SubscriptionsCompanion data) {
+    return Subscription(
+      id: data.id.present ? data.id.value : this.id,
+      source: data.source.present ? data.source.value : this.source,
+      ref: data.ref.present ? data.ref.value : this.ref,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      sourceLimit: data.sourceLimit.present
+          ? data.sourceLimit.value
+          : this.sourceLimit,
+      minDurationSec: data.minDurationSec.present
+          ? data.minDurationSec.value
+          : this.minDurationSec,
+      lastCheckedAt: data.lastCheckedAt.present
+          ? data.lastCheckedAt.value
+          : this.lastCheckedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Subscription(')
+          ..write('id: $id, ')
+          ..write('source: $source, ')
+          ..write('ref: $ref, ')
+          ..write('displayName: $displayName, ')
+          ..write('enabled: $enabled, ')
+          ..write('sourceLimit: $sourceLimit, ')
+          ..write('minDurationSec: $minDurationSec, ')
+          ..write('lastCheckedAt: $lastCheckedAt, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    source,
+    ref,
+    displayName,
+    enabled,
+    sourceLimit,
+    minDurationSec,
+    lastCheckedAt,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Subscription &&
+          other.id == this.id &&
+          other.source == this.source &&
+          other.ref == this.ref &&
+          other.displayName == this.displayName &&
+          other.enabled == this.enabled &&
+          other.sourceLimit == this.sourceLimit &&
+          other.minDurationSec == this.minDurationSec &&
+          other.lastCheckedAt == this.lastCheckedAt &&
+          other.createdAt == this.createdAt);
+}
+
+class SubscriptionsCompanion extends UpdateCompanion<Subscription> {
+  final Value<String> id;
+  final Value<String> source;
+  final Value<String> ref;
+  final Value<String> displayName;
+  final Value<bool> enabled;
+  final Value<int> sourceLimit;
+  final Value<int> minDurationSec;
+  final Value<DateTime?> lastCheckedAt;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const SubscriptionsCompanion({
+    this.id = const Value.absent(),
+    this.source = const Value.absent(),
+    this.ref = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.sourceLimit = const Value.absent(),
+    this.minDurationSec = const Value.absent(),
+    this.lastCheckedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SubscriptionsCompanion.insert({
+    required String id,
+    required String source,
+    required String ref,
+    this.displayName = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.sourceLimit = const Value.absent(),
+    this.minDurationSec = const Value.absent(),
+    this.lastCheckedAt = const Value.absent(),
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       source = Value(source),
+       ref = Value(ref),
+       createdAt = Value(createdAt);
+  static Insertable<Subscription> custom({
+    Expression<String>? id,
+    Expression<String>? source,
+    Expression<String>? ref,
+    Expression<String>? displayName,
+    Expression<bool>? enabled,
+    Expression<int>? sourceLimit,
+    Expression<int>? minDurationSec,
+    Expression<DateTime>? lastCheckedAt,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (source != null) 'source': source,
+      if (ref != null) 'ref': ref,
+      if (displayName != null) 'display_name': displayName,
+      if (enabled != null) 'enabled': enabled,
+      if (sourceLimit != null) 'source_limit': sourceLimit,
+      if (minDurationSec != null) 'min_duration_sec': minDurationSec,
+      if (lastCheckedAt != null) 'last_checked_at': lastCheckedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SubscriptionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? source,
+    Value<String>? ref,
+    Value<String>? displayName,
+    Value<bool>? enabled,
+    Value<int>? sourceLimit,
+    Value<int>? minDurationSec,
+    Value<DateTime?>? lastCheckedAt,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return SubscriptionsCompanion(
+      id: id ?? this.id,
+      source: source ?? this.source,
+      ref: ref ?? this.ref,
+      displayName: displayName ?? this.displayName,
+      enabled: enabled ?? this.enabled,
+      sourceLimit: sourceLimit ?? this.sourceLimit,
+      minDurationSec: minDurationSec ?? this.minDurationSec,
+      lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (ref.present) {
+      map['ref'] = Variable<String>(ref.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (sourceLimit.present) {
+      map['source_limit'] = Variable<int>(sourceLimit.value);
+    }
+    if (minDurationSec.present) {
+      map['min_duration_sec'] = Variable<int>(minDurationSec.value);
+    }
+    if (lastCheckedAt.present) {
+      map['last_checked_at'] = Variable<DateTime>(lastCheckedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SubscriptionsCompanion(')
+          ..write('id: $id, ')
+          ..write('source: $source, ')
+          ..write('ref: $ref, ')
+          ..write('displayName: $displayName, ')
+          ..write('enabled: $enabled, ')
+          ..write('sourceLimit: $sourceLimit, ')
+          ..write('minDurationSec: $minDurationSec, ')
+          ..write('lastCheckedAt: $lastCheckedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SubscriptionItemsTable extends SubscriptionItems
+    with TableInfo<$SubscriptionItemsTable, SubscriptionItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SubscriptionItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subscriptionIdMeta = const VerificationMeta(
+    'subscriptionId',
+  );
+  @override
+  late final GeneratedColumn<String> subscriptionId = GeneratedColumn<String>(
+    'subscription_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES subscriptions (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _itemKeyMeta = const VerificationMeta(
+    'itemKey',
+  );
+  @override
+  late final GeneratedColumn<String> itemKey = GeneratedColumn<String>(
+    'item_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _artistMeta = const VerificationMeta('artist');
+  @override
+  late final GeneratedColumn<String> artist = GeneratedColumn<String>(
+    'artist',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _durationSecMeta = const VerificationMeta(
+    'durationSec',
+  );
+  @override
+  late final GeneratedColumn<int> durationSec = GeneratedColumn<int>(
+    'duration_sec',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _urlMeta = const VerificationMeta('url');
+  @override
+  late final GeneratedColumn<String> url = GeneratedColumn<String>(
+    'url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _stateMeta = const VerificationMeta('state');
+  @override
+  late final GeneratedColumn<String> state = GeneratedColumn<String>(
+    'state',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('new'),
+  );
+  static const VerificationMeta _entryIdMeta = const VerificationMeta(
+    'entryId',
+  );
+  @override
+  late final GeneratedColumn<String> entryId = GeneratedColumn<String>(
+    'entry_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES playlist_entries (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _playlistIdMeta = const VerificationMeta(
+    'playlistId',
+  );
+  @override
+  late final GeneratedColumn<String> playlistId = GeneratedColumn<String>(
+    'playlist_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES playlists (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _errorMeta = const VerificationMeta('error');
+  @override
+  late final GeneratedColumn<String> error = GeneratedColumn<String>(
+    'error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _firstSeenAtMeta = const VerificationMeta(
+    'firstSeenAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> firstSeenAt = GeneratedColumn<DateTime>(
+    'first_seen_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    subscriptionId,
+    itemKey,
+    title,
+    artist,
+    durationSec,
+    url,
+    state,
+    entryId,
+    playlistId,
+    error,
+    firstSeenAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'subscription_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SubscriptionItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('subscription_id')) {
+      context.handle(
+        _subscriptionIdMeta,
+        subscriptionId.isAcceptableOrUnknown(
+          data['subscription_id']!,
+          _subscriptionIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_subscriptionIdMeta);
+    }
+    if (data.containsKey('item_key')) {
+      context.handle(
+        _itemKeyMeta,
+        itemKey.isAcceptableOrUnknown(data['item_key']!, _itemKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemKeyMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('artist')) {
+      context.handle(
+        _artistMeta,
+        artist.isAcceptableOrUnknown(data['artist']!, _artistMeta),
+      );
+    }
+    if (data.containsKey('duration_sec')) {
+      context.handle(
+        _durationSecMeta,
+        durationSec.isAcceptableOrUnknown(
+          data['duration_sec']!,
+          _durationSecMeta,
+        ),
+      );
+    }
+    if (data.containsKey('url')) {
+      context.handle(
+        _urlMeta,
+        url.isAcceptableOrUnknown(data['url']!, _urlMeta),
+      );
+    }
+    if (data.containsKey('state')) {
+      context.handle(
+        _stateMeta,
+        state.isAcceptableOrUnknown(data['state']!, _stateMeta),
+      );
+    }
+    if (data.containsKey('entry_id')) {
+      context.handle(
+        _entryIdMeta,
+        entryId.isAcceptableOrUnknown(data['entry_id']!, _entryIdMeta),
+      );
+    }
+    if (data.containsKey('playlist_id')) {
+      context.handle(
+        _playlistIdMeta,
+        playlistId.isAcceptableOrUnknown(data['playlist_id']!, _playlistIdMeta),
+      );
+    }
+    if (data.containsKey('error')) {
+      context.handle(
+        _errorMeta,
+        error.isAcceptableOrUnknown(data['error']!, _errorMeta),
+      );
+    }
+    if (data.containsKey('first_seen_at')) {
+      context.handle(
+        _firstSeenAtMeta,
+        firstSeenAt.isAcceptableOrUnknown(
+          data['first_seen_at']!,
+          _firstSeenAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_firstSeenAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {subscriptionId, itemKey},
+  ];
+  @override
+  SubscriptionItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SubscriptionItem(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      subscriptionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subscription_id'],
+      )!,
+      itemKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_key'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      artist: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}artist'],
+      ),
+      durationSec: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration_sec'],
+      ),
+      url: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}url'],
+      ),
+      state: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}state'],
+      )!,
+      entryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entry_id'],
+      ),
+      playlistId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}playlist_id'],
+      ),
+      error: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error'],
+      ),
+      firstSeenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}first_seen_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SubscriptionItemsTable createAlias(String alias) {
+    return $SubscriptionItemsTable(attachedDatabase, alias);
+  }
+}
+
+class SubscriptionItem extends DataClass
+    implements Insertable<SubscriptionItem> {
+  final String id;
+  final String subscriptionId;
+  final String itemKey;
+  final String title;
+  final String? artist;
+  final int? durationSec;
+  final String? url;
+  final String state;
+  final String? entryId;
+  final String? playlistId;
+  final String? error;
+  final DateTime firstSeenAt;
+  const SubscriptionItem({
+    required this.id,
+    required this.subscriptionId,
+    required this.itemKey,
+    required this.title,
+    this.artist,
+    this.durationSec,
+    this.url,
+    required this.state,
+    this.entryId,
+    this.playlistId,
+    this.error,
+    required this.firstSeenAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['subscription_id'] = Variable<String>(subscriptionId);
+    map['item_key'] = Variable<String>(itemKey);
+    map['title'] = Variable<String>(title);
+    if (!nullToAbsent || artist != null) {
+      map['artist'] = Variable<String>(artist);
+    }
+    if (!nullToAbsent || durationSec != null) {
+      map['duration_sec'] = Variable<int>(durationSec);
+    }
+    if (!nullToAbsent || url != null) {
+      map['url'] = Variable<String>(url);
+    }
+    map['state'] = Variable<String>(state);
+    if (!nullToAbsent || entryId != null) {
+      map['entry_id'] = Variable<String>(entryId);
+    }
+    if (!nullToAbsent || playlistId != null) {
+      map['playlist_id'] = Variable<String>(playlistId);
+    }
+    if (!nullToAbsent || error != null) {
+      map['error'] = Variable<String>(error);
+    }
+    map['first_seen_at'] = Variable<DateTime>(firstSeenAt);
+    return map;
+  }
+
+  SubscriptionItemsCompanion toCompanion(bool nullToAbsent) {
+    return SubscriptionItemsCompanion(
+      id: Value(id),
+      subscriptionId: Value(subscriptionId),
+      itemKey: Value(itemKey),
+      title: Value(title),
+      artist: artist == null && nullToAbsent
+          ? const Value.absent()
+          : Value(artist),
+      durationSec: durationSec == null && nullToAbsent
+          ? const Value.absent()
+          : Value(durationSec),
+      url: url == null && nullToAbsent ? const Value.absent() : Value(url),
+      state: Value(state),
+      entryId: entryId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entryId),
+      playlistId: playlistId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(playlistId),
+      error: error == null && nullToAbsent
+          ? const Value.absent()
+          : Value(error),
+      firstSeenAt: Value(firstSeenAt),
+    );
+  }
+
+  factory SubscriptionItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SubscriptionItem(
+      id: serializer.fromJson<String>(json['id']),
+      subscriptionId: serializer.fromJson<String>(json['subscriptionId']),
+      itemKey: serializer.fromJson<String>(json['itemKey']),
+      title: serializer.fromJson<String>(json['title']),
+      artist: serializer.fromJson<String?>(json['artist']),
+      durationSec: serializer.fromJson<int?>(json['durationSec']),
+      url: serializer.fromJson<String?>(json['url']),
+      state: serializer.fromJson<String>(json['state']),
+      entryId: serializer.fromJson<String?>(json['entryId']),
+      playlistId: serializer.fromJson<String?>(json['playlistId']),
+      error: serializer.fromJson<String?>(json['error']),
+      firstSeenAt: serializer.fromJson<DateTime>(json['firstSeenAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'subscriptionId': serializer.toJson<String>(subscriptionId),
+      'itemKey': serializer.toJson<String>(itemKey),
+      'title': serializer.toJson<String>(title),
+      'artist': serializer.toJson<String?>(artist),
+      'durationSec': serializer.toJson<int?>(durationSec),
+      'url': serializer.toJson<String?>(url),
+      'state': serializer.toJson<String>(state),
+      'entryId': serializer.toJson<String?>(entryId),
+      'playlistId': serializer.toJson<String?>(playlistId),
+      'error': serializer.toJson<String?>(error),
+      'firstSeenAt': serializer.toJson<DateTime>(firstSeenAt),
+    };
+  }
+
+  SubscriptionItem copyWith({
+    String? id,
+    String? subscriptionId,
+    String? itemKey,
+    String? title,
+    Value<String?> artist = const Value.absent(),
+    Value<int?> durationSec = const Value.absent(),
+    Value<String?> url = const Value.absent(),
+    String? state,
+    Value<String?> entryId = const Value.absent(),
+    Value<String?> playlistId = const Value.absent(),
+    Value<String?> error = const Value.absent(),
+    DateTime? firstSeenAt,
+  }) => SubscriptionItem(
+    id: id ?? this.id,
+    subscriptionId: subscriptionId ?? this.subscriptionId,
+    itemKey: itemKey ?? this.itemKey,
+    title: title ?? this.title,
+    artist: artist.present ? artist.value : this.artist,
+    durationSec: durationSec.present ? durationSec.value : this.durationSec,
+    url: url.present ? url.value : this.url,
+    state: state ?? this.state,
+    entryId: entryId.present ? entryId.value : this.entryId,
+    playlistId: playlistId.present ? playlistId.value : this.playlistId,
+    error: error.present ? error.value : this.error,
+    firstSeenAt: firstSeenAt ?? this.firstSeenAt,
+  );
+  SubscriptionItem copyWithCompanion(SubscriptionItemsCompanion data) {
+    return SubscriptionItem(
+      id: data.id.present ? data.id.value : this.id,
+      subscriptionId: data.subscriptionId.present
+          ? data.subscriptionId.value
+          : this.subscriptionId,
+      itemKey: data.itemKey.present ? data.itemKey.value : this.itemKey,
+      title: data.title.present ? data.title.value : this.title,
+      artist: data.artist.present ? data.artist.value : this.artist,
+      durationSec: data.durationSec.present
+          ? data.durationSec.value
+          : this.durationSec,
+      url: data.url.present ? data.url.value : this.url,
+      state: data.state.present ? data.state.value : this.state,
+      entryId: data.entryId.present ? data.entryId.value : this.entryId,
+      playlistId: data.playlistId.present
+          ? data.playlistId.value
+          : this.playlistId,
+      error: data.error.present ? data.error.value : this.error,
+      firstSeenAt: data.firstSeenAt.present
+          ? data.firstSeenAt.value
+          : this.firstSeenAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SubscriptionItem(')
+          ..write('id: $id, ')
+          ..write('subscriptionId: $subscriptionId, ')
+          ..write('itemKey: $itemKey, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('durationSec: $durationSec, ')
+          ..write('url: $url, ')
+          ..write('state: $state, ')
+          ..write('entryId: $entryId, ')
+          ..write('playlistId: $playlistId, ')
+          ..write('error: $error, ')
+          ..write('firstSeenAt: $firstSeenAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    subscriptionId,
+    itemKey,
+    title,
+    artist,
+    durationSec,
+    url,
+    state,
+    entryId,
+    playlistId,
+    error,
+    firstSeenAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SubscriptionItem &&
+          other.id == this.id &&
+          other.subscriptionId == this.subscriptionId &&
+          other.itemKey == this.itemKey &&
+          other.title == this.title &&
+          other.artist == this.artist &&
+          other.durationSec == this.durationSec &&
+          other.url == this.url &&
+          other.state == this.state &&
+          other.entryId == this.entryId &&
+          other.playlistId == this.playlistId &&
+          other.error == this.error &&
+          other.firstSeenAt == this.firstSeenAt);
+}
+
+class SubscriptionItemsCompanion extends UpdateCompanion<SubscriptionItem> {
+  final Value<String> id;
+  final Value<String> subscriptionId;
+  final Value<String> itemKey;
+  final Value<String> title;
+  final Value<String?> artist;
+  final Value<int?> durationSec;
+  final Value<String?> url;
+  final Value<String> state;
+  final Value<String?> entryId;
+  final Value<String?> playlistId;
+  final Value<String?> error;
+  final Value<DateTime> firstSeenAt;
+  final Value<int> rowid;
+  const SubscriptionItemsCompanion({
+    this.id = const Value.absent(),
+    this.subscriptionId = const Value.absent(),
+    this.itemKey = const Value.absent(),
+    this.title = const Value.absent(),
+    this.artist = const Value.absent(),
+    this.durationSec = const Value.absent(),
+    this.url = const Value.absent(),
+    this.state = const Value.absent(),
+    this.entryId = const Value.absent(),
+    this.playlistId = const Value.absent(),
+    this.error = const Value.absent(),
+    this.firstSeenAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SubscriptionItemsCompanion.insert({
+    required String id,
+    required String subscriptionId,
+    required String itemKey,
+    required String title,
+    this.artist = const Value.absent(),
+    this.durationSec = const Value.absent(),
+    this.url = const Value.absent(),
+    this.state = const Value.absent(),
+    this.entryId = const Value.absent(),
+    this.playlistId = const Value.absent(),
+    this.error = const Value.absent(),
+    required DateTime firstSeenAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       subscriptionId = Value(subscriptionId),
+       itemKey = Value(itemKey),
+       title = Value(title),
+       firstSeenAt = Value(firstSeenAt);
+  static Insertable<SubscriptionItem> custom({
+    Expression<String>? id,
+    Expression<String>? subscriptionId,
+    Expression<String>? itemKey,
+    Expression<String>? title,
+    Expression<String>? artist,
+    Expression<int>? durationSec,
+    Expression<String>? url,
+    Expression<String>? state,
+    Expression<String>? entryId,
+    Expression<String>? playlistId,
+    Expression<String>? error,
+    Expression<DateTime>? firstSeenAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (subscriptionId != null) 'subscription_id': subscriptionId,
+      if (itemKey != null) 'item_key': itemKey,
+      if (title != null) 'title': title,
+      if (artist != null) 'artist': artist,
+      if (durationSec != null) 'duration_sec': durationSec,
+      if (url != null) 'url': url,
+      if (state != null) 'state': state,
+      if (entryId != null) 'entry_id': entryId,
+      if (playlistId != null) 'playlist_id': playlistId,
+      if (error != null) 'error': error,
+      if (firstSeenAt != null) 'first_seen_at': firstSeenAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SubscriptionItemsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? subscriptionId,
+    Value<String>? itemKey,
+    Value<String>? title,
+    Value<String?>? artist,
+    Value<int?>? durationSec,
+    Value<String?>? url,
+    Value<String>? state,
+    Value<String?>? entryId,
+    Value<String?>? playlistId,
+    Value<String?>? error,
+    Value<DateTime>? firstSeenAt,
+    Value<int>? rowid,
+  }) {
+    return SubscriptionItemsCompanion(
+      id: id ?? this.id,
+      subscriptionId: subscriptionId ?? this.subscriptionId,
+      itemKey: itemKey ?? this.itemKey,
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      durationSec: durationSec ?? this.durationSec,
+      url: url ?? this.url,
+      state: state ?? this.state,
+      entryId: entryId ?? this.entryId,
+      playlistId: playlistId ?? this.playlistId,
+      error: error ?? this.error,
+      firstSeenAt: firstSeenAt ?? this.firstSeenAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (subscriptionId.present) {
+      map['subscription_id'] = Variable<String>(subscriptionId.value);
+    }
+    if (itemKey.present) {
+      map['item_key'] = Variable<String>(itemKey.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (artist.present) {
+      map['artist'] = Variable<String>(artist.value);
+    }
+    if (durationSec.present) {
+      map['duration_sec'] = Variable<int>(durationSec.value);
+    }
+    if (url.present) {
+      map['url'] = Variable<String>(url.value);
+    }
+    if (state.present) {
+      map['state'] = Variable<String>(state.value);
+    }
+    if (entryId.present) {
+      map['entry_id'] = Variable<String>(entryId.value);
+    }
+    if (playlistId.present) {
+      map['playlist_id'] = Variable<String>(playlistId.value);
+    }
+    if (error.present) {
+      map['error'] = Variable<String>(error.value);
+    }
+    if (firstSeenAt.present) {
+      map['first_seen_at'] = Variable<DateTime>(firstSeenAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SubscriptionItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('subscriptionId: $subscriptionId, ')
+          ..write('itemKey: $itemKey, ')
+          ..write('title: $title, ')
+          ..write('artist: $artist, ')
+          ..write('durationSec: $durationSec, ')
+          ..write('url: $url, ')
+          ..write('state: $state, ')
+          ..write('entryId: $entryId, ')
+          ..write('playlistId: $playlistId, ')
+          ..write('error: $error, ')
+          ..write('firstSeenAt: $firstSeenAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TrackFeaturesTable extends TrackFeatures
+    with TableInfo<$TrackFeaturesTable, TrackFeature> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TrackFeaturesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _trackIdMeta = const VerificationMeta(
+    'trackId',
+  );
+  @override
+  late final GeneratedColumn<String> trackId = GeneratedColumn<String>(
+    'track_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES tracks (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _featuresJsonMeta = const VerificationMeta(
+    'featuresJson',
+  );
+  @override
+  late final GeneratedColumn<String> featuresJson = GeneratedColumn<String>(
+    'features_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _engineVersionMeta = const VerificationMeta(
+    'engineVersion',
+  );
+  @override
+  late final GeneratedColumn<String> engineVersion = GeneratedColumn<String>(
+    'engine_version',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _analyzedAtMeta = const VerificationMeta(
+    'analyzedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> analyzedAt = GeneratedColumn<DateTime>(
+    'analyzed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    trackId,
+    featuresJson,
+    engineVersion,
+    analyzedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'track_features';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TrackFeature> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('track_id')) {
+      context.handle(
+        _trackIdMeta,
+        trackId.isAcceptableOrUnknown(data['track_id']!, _trackIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackIdMeta);
+    }
+    if (data.containsKey('features_json')) {
+      context.handle(
+        _featuresJsonMeta,
+        featuresJson.isAcceptableOrUnknown(
+          data['features_json']!,
+          _featuresJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_featuresJsonMeta);
+    }
+    if (data.containsKey('engine_version')) {
+      context.handle(
+        _engineVersionMeta,
+        engineVersion.isAcceptableOrUnknown(
+          data['engine_version']!,
+          _engineVersionMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_engineVersionMeta);
+    }
+    if (data.containsKey('analyzed_at')) {
+      context.handle(
+        _analyzedAtMeta,
+        analyzedAt.isAcceptableOrUnknown(data['analyzed_at']!, _analyzedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_analyzedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {trackId};
+  @override
+  TrackFeature map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TrackFeature(
+      trackId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}track_id'],
+      )!,
+      featuresJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}features_json'],
+      )!,
+      engineVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}engine_version'],
+      )!,
+      analyzedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}analyzed_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TrackFeaturesTable createAlias(String alias) {
+    return $TrackFeaturesTable(attachedDatabase, alias);
+  }
+}
+
+class TrackFeature extends DataClass implements Insertable<TrackFeature> {
+  final String trackId;
+  final String featuresJson;
+  final String engineVersion;
+  final DateTime analyzedAt;
+  const TrackFeature({
+    required this.trackId,
+    required this.featuresJson,
+    required this.engineVersion,
+    required this.analyzedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['track_id'] = Variable<String>(trackId);
+    map['features_json'] = Variable<String>(featuresJson);
+    map['engine_version'] = Variable<String>(engineVersion);
+    map['analyzed_at'] = Variable<DateTime>(analyzedAt);
+    return map;
+  }
+
+  TrackFeaturesCompanion toCompanion(bool nullToAbsent) {
+    return TrackFeaturesCompanion(
+      trackId: Value(trackId),
+      featuresJson: Value(featuresJson),
+      engineVersion: Value(engineVersion),
+      analyzedAt: Value(analyzedAt),
+    );
+  }
+
+  factory TrackFeature.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TrackFeature(
+      trackId: serializer.fromJson<String>(json['trackId']),
+      featuresJson: serializer.fromJson<String>(json['featuresJson']),
+      engineVersion: serializer.fromJson<String>(json['engineVersion']),
+      analyzedAt: serializer.fromJson<DateTime>(json['analyzedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'trackId': serializer.toJson<String>(trackId),
+      'featuresJson': serializer.toJson<String>(featuresJson),
+      'engineVersion': serializer.toJson<String>(engineVersion),
+      'analyzedAt': serializer.toJson<DateTime>(analyzedAt),
+    };
+  }
+
+  TrackFeature copyWith({
+    String? trackId,
+    String? featuresJson,
+    String? engineVersion,
+    DateTime? analyzedAt,
+  }) => TrackFeature(
+    trackId: trackId ?? this.trackId,
+    featuresJson: featuresJson ?? this.featuresJson,
+    engineVersion: engineVersion ?? this.engineVersion,
+    analyzedAt: analyzedAt ?? this.analyzedAt,
+  );
+  TrackFeature copyWithCompanion(TrackFeaturesCompanion data) {
+    return TrackFeature(
+      trackId: data.trackId.present ? data.trackId.value : this.trackId,
+      featuresJson: data.featuresJson.present
+          ? data.featuresJson.value
+          : this.featuresJson,
+      engineVersion: data.engineVersion.present
+          ? data.engineVersion.value
+          : this.engineVersion,
+      analyzedAt: data.analyzedAt.present
+          ? data.analyzedAt.value
+          : this.analyzedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackFeature(')
+          ..write('trackId: $trackId, ')
+          ..write('featuresJson: $featuresJson, ')
+          ..write('engineVersion: $engineVersion, ')
+          ..write('analyzedAt: $analyzedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(trackId, featuresJson, engineVersion, analyzedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TrackFeature &&
+          other.trackId == this.trackId &&
+          other.featuresJson == this.featuresJson &&
+          other.engineVersion == this.engineVersion &&
+          other.analyzedAt == this.analyzedAt);
+}
+
+class TrackFeaturesCompanion extends UpdateCompanion<TrackFeature> {
+  final Value<String> trackId;
+  final Value<String> featuresJson;
+  final Value<String> engineVersion;
+  final Value<DateTime> analyzedAt;
+  final Value<int> rowid;
+  const TrackFeaturesCompanion({
+    this.trackId = const Value.absent(),
+    this.featuresJson = const Value.absent(),
+    this.engineVersion = const Value.absent(),
+    this.analyzedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TrackFeaturesCompanion.insert({
+    required String trackId,
+    required String featuresJson,
+    required String engineVersion,
+    required DateTime analyzedAt,
+    this.rowid = const Value.absent(),
+  }) : trackId = Value(trackId),
+       featuresJson = Value(featuresJson),
+       engineVersion = Value(engineVersion),
+       analyzedAt = Value(analyzedAt);
+  static Insertable<TrackFeature> custom({
+    Expression<String>? trackId,
+    Expression<String>? featuresJson,
+    Expression<String>? engineVersion,
+    Expression<DateTime>? analyzedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (trackId != null) 'track_id': trackId,
+      if (featuresJson != null) 'features_json': featuresJson,
+      if (engineVersion != null) 'engine_version': engineVersion,
+      if (analyzedAt != null) 'analyzed_at': analyzedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TrackFeaturesCompanion copyWith({
+    Value<String>? trackId,
+    Value<String>? featuresJson,
+    Value<String>? engineVersion,
+    Value<DateTime>? analyzedAt,
+    Value<int>? rowid,
+  }) {
+    return TrackFeaturesCompanion(
+      trackId: trackId ?? this.trackId,
+      featuresJson: featuresJson ?? this.featuresJson,
+      engineVersion: engineVersion ?? this.engineVersion,
+      analyzedAt: analyzedAt ?? this.analyzedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (trackId.present) {
+      map['track_id'] = Variable<String>(trackId.value);
+    }
+    if (featuresJson.present) {
+      map['features_json'] = Variable<String>(featuresJson.value);
+    }
+    if (engineVersion.present) {
+      map['engine_version'] = Variable<String>(engineVersion.value);
+    }
+    if (analyzedAt.present) {
+      map['analyzed_at'] = Variable<DateTime>(analyzedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TrackFeaturesCompanion(')
+          ..write('trackId: $trackId, ')
+          ..write('featuresJson: $featuresJson, ')
+          ..write('engineVersion: $engineVersion, ')
+          ..write('analyzedAt: $analyzedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3246,6 +4888,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingsEntriesTable settingsEntries = $SettingsEntriesTable(
     this,
   );
+  late final $SubscriptionsTable subscriptions = $SubscriptionsTable(this);
+  late final $SubscriptionItemsTable subscriptionItems =
+      $SubscriptionItemsTable(this);
+  late final $TrackFeaturesTable trackFeatures = $TrackFeaturesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3256,6 +4902,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tracks,
     lyricsTable,
     settingsEntries,
+    subscriptions,
+    subscriptionItems,
+    trackFeatures,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -3272,6 +4921,34 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('lyrics', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'subscriptions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('subscription_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'playlist_entries',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('subscription_items', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'playlists',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('subscription_items', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tracks',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('track_features', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -3317,6 +4994,27 @@ final class $$PlaylistsTableReferences
 
     final cache = $_typedResult.readTableOrNull(
       _playlistEntriesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$SubscriptionItemsTable, List<SubscriptionItem>>
+  _subscriptionItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.subscriptionItems,
+        aliasName: 'playlists__id__subscription_items__playlist_id',
+      );
+
+  $$SubscriptionItemsTableProcessedTableManager get subscriptionItemsRefs {
+    final manager = $$SubscriptionItemsTableTableManager(
+      $_db,
+      $_db.subscriptionItems,
+    ).filter((f) => f.playlistId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _subscriptionItemsRefsTable($_db),
     );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
@@ -3389,6 +5087,31 @@ class $$PlaylistsTableFilterComposer
           }) => $$PlaylistEntriesTableFilterComposer(
             $db: $db,
             $table: $db.playlistEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> subscriptionItemsRefs(
+    Expression<bool> Function($$SubscriptionItemsTableFilterComposer f) f,
+  ) {
+    final $$SubscriptionItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.subscriptionItems,
+      getReferencedColumn: (t) => t.playlistId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptionItems,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -3512,6 +5235,32 @@ class $$PlaylistsTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> subscriptionItemsRefs<T extends Object>(
+    Expression<T> Function($$SubscriptionItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SubscriptionItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.subscriptionItems,
+          getReferencedColumn: (t) => t.playlistId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SubscriptionItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.subscriptionItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$PlaylistsTableTableManager
@@ -3527,7 +5276,10 @@ class $$PlaylistsTableTableManager
           $$PlaylistsTableUpdateCompanionBuilder,
           (Playlist, $$PlaylistsTableReferences),
           Playlist,
-          PrefetchHooks Function({bool playlistEntriesRefs})
+          PrefetchHooks Function({
+            bool playlistEntriesRefs,
+            bool subscriptionItemsRefs,
+          })
         > {
   $$PlaylistsTableTableManager(_$AppDatabase db, $PlaylistsTable table)
     : super(
@@ -3592,39 +5344,61 @@ class $$PlaylistsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({playlistEntriesRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [
-                if (playlistEntriesRefs) db.playlistEntries,
-              ],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (playlistEntriesRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Playlist,
-                      $PlaylistsTable,
-                      PlaylistEntry,
-                      $PlaylistEntriesTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$PlaylistsTableReferences
-                          ._playlistEntriesRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$PlaylistsTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).playlistEntriesRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'playlist_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({playlistEntriesRefs = false, subscriptionItemsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (playlistEntriesRefs) db.playlistEntries,
+                    if (subscriptionItemsRefs) db.subscriptionItems,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (playlistEntriesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Playlist,
+                          $PlaylistsTable,
+                          PlaylistEntry,
+                          $PlaylistEntriesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PlaylistsTableReferences
+                              ._playlistEntriesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PlaylistsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).playlistEntriesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'playlist_id',
+                          typedResults: items,
+                        ),
+                      if (subscriptionItemsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Playlist,
+                          $PlaylistsTable,
+                          SubscriptionItem,
+                          $SubscriptionItemsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PlaylistsTableReferences
+                              ._subscriptionItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PlaylistsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).subscriptionItemsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'playlist_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -3641,7 +5415,10 @@ typedef $$PlaylistsTableProcessedTableManager =
       $$PlaylistsTableUpdateCompanionBuilder,
       (Playlist, $$PlaylistsTableReferences),
       Playlist,
-      PrefetchHooks Function({bool playlistEntriesRefs})
+      PrefetchHooks Function({
+        bool playlistEntriesRefs,
+        bool subscriptionItemsRefs,
+      })
     >;
 typedef $$PlaylistEntriesTableCreateCompanionBuilder =
     PlaylistEntriesCompanion Function({
@@ -3707,6 +5484,27 @@ final class $$PlaylistEntriesTableReferences
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<$SubscriptionItemsTable, List<SubscriptionItem>>
+  _subscriptionItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.subscriptionItems,
+        aliasName: 'playlist_entries__id__subscription_items__entry_id',
+      );
+
+  $$SubscriptionItemsTableProcessedTableManager get subscriptionItemsRefs {
+    final manager = $$SubscriptionItemsTableTableManager(
+      $_db,
+      $_db.subscriptionItems,
+    ).filter((f) => f.entryId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _subscriptionItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
     );
   }
 }
@@ -3816,6 +5614,31 @@ class $$PlaylistEntriesTableFilterComposer
           ),
     );
     return composer;
+  }
+
+  Expression<bool> subscriptionItemsRefs(
+    Expression<bool> Function($$SubscriptionItemsTableFilterComposer f) f,
+  ) {
+    final $$SubscriptionItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.subscriptionItems,
+      getReferencedColumn: (t) => t.entryId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptionItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 }
 
@@ -4015,6 +5838,32 @@ class $$PlaylistEntriesTableAnnotationComposer
     );
     return composer;
   }
+
+  Expression<T> subscriptionItemsRefs<T extends Object>(
+    Expression<T> Function($$SubscriptionItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SubscriptionItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.subscriptionItems,
+          getReferencedColumn: (t) => t.entryId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SubscriptionItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.subscriptionItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
 }
 
 class $$PlaylistEntriesTableTableManager
@@ -4030,7 +5879,7 @@ class $$PlaylistEntriesTableTableManager
           $$PlaylistEntriesTableUpdateCompanionBuilder,
           (PlaylistEntry, $$PlaylistEntriesTableReferences),
           PlaylistEntry,
-          PrefetchHooks Function({bool playlistId})
+          PrefetchHooks Function({bool playlistId, bool subscriptionItemsRefs})
         > {
   $$PlaylistEntriesTableTableManager(
     _$AppDatabase db,
@@ -4129,45 +5978,69 @@ class $$PlaylistEntriesTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({playlistId = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [],
-              addJoins:
-                  <
-                    T extends TableManagerState<
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic,
-                      dynamic
-                    >
-                  >(state) {
-                    if (playlistId) {
-                      state = state.withJoin(
-                        currentTable: table,
-                        currentColumn: table.playlistId,
-                        referencedTable: $$PlaylistEntriesTableReferences
-                            ._playlistIdTable(db),
-                        referencedColumn: $$PlaylistEntriesTableReferences
-                            ._playlistIdTable(db)
-                            .id,
-                      ) as T;
-                    }
+          prefetchHooksCallback:
+              ({playlistId = false, subscriptionItemsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (subscriptionItemsRefs) db.subscriptionItems,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (playlistId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.playlistId,
+                            referencedTable: $$PlaylistEntriesTableReferences
+                                ._playlistIdTable(db),
+                            referencedColumn: $$PlaylistEntriesTableReferences
+                                ._playlistIdTable(db)
+                                .id,
+                          ) as T;
+                        }
 
-                    return state;
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (subscriptionItemsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          PlaylistEntry,
+                          $PlaylistEntriesTable,
+                          SubscriptionItem,
+                          $SubscriptionItemsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PlaylistEntriesTableReferences
+                              ._subscriptionItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PlaylistEntriesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).subscriptionItemsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'entry_id',
+                          typedResults: items,
+                        ),
+                    ];
                   },
-              getPrefetchedDataCallback: (items) async {
-                return [];
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -4184,7 +6057,7 @@ typedef $$PlaylistEntriesTableProcessedTableManager =
       $$PlaylistEntriesTableUpdateCompanionBuilder,
       (PlaylistEntry, $$PlaylistEntriesTableReferences),
       PlaylistEntry,
-      PrefetchHooks Function({bool playlistId})
+      PrefetchHooks Function({bool playlistId, bool subscriptionItemsRefs})
     >;
 typedef $$TracksTableCreateCompanionBuilder = TracksCompanion Function({
   required String id,
@@ -4250,6 +6123,24 @@ final class $$TracksTableReferences
     ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_lyricsTableRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$TrackFeaturesTable, List<TrackFeature>>
+  _trackFeaturesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.trackFeatures,
+    aliasName: 'tracks__id__track_features__track_id',
+  );
+
+  $$TrackFeaturesTableProcessedTableManager get trackFeaturesRefs {
+    final manager = $$TrackFeaturesTableTableManager(
+      $_db,
+      $_db.trackFeatures,
+    ).filter((f) => f.trackId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_trackFeaturesRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -4381,6 +6272,31 @@ class $$TracksTableFilterComposer
           }) => $$LyricsTableTableFilterComposer(
             $db: $db,
             $table: $db.lyricsTable,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> trackFeaturesRefs(
+    Expression<bool> Function($$TrackFeaturesTableFilterComposer f) f,
+  ) {
+    final $$TrackFeaturesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.trackFeatures,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackFeaturesTableFilterComposer(
+            $db: $db,
+            $table: $db.trackFeatures,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -4604,6 +6520,31 @@ class $$TracksTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> trackFeaturesRefs<T extends Object>(
+    Expression<T> Function($$TrackFeaturesTableAnnotationComposer a) f,
+  ) {
+    final $$TrackFeaturesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.trackFeatures,
+      getReferencedColumn: (t) => t.trackId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackFeaturesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trackFeatures,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$TracksTableTableManager
@@ -4619,7 +6560,7 @@ class $$TracksTableTableManager
           $$TracksTableUpdateCompanionBuilder,
           (Track, $$TracksTableReferences),
           Track,
-          PrefetchHooks Function({bool lyricsTableRefs})
+          PrefetchHooks Function({bool lyricsTableRefs, bool trackFeaturesRefs})
         > {
   $$TracksTableTableManager(_$AppDatabase db, $TracksTable table)
     : super(
@@ -4732,36 +6673,61 @@ class $$TracksTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({lyricsTableRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (lyricsTableRefs) db.lyricsTable],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (lyricsTableRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Track,
-                      $TracksTable,
-                      LyricsTableData,
-                      $LyricsTableTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$TracksTableReferences
-                          ._lyricsTableRefsTable(db),
-                      managerFromTypedResult: (p0) => $$TracksTableReferences(
-                        db,
-                        table,
-                        p0,
-                      ).lyricsTableRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'track_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({lyricsTableRefs = false, trackFeaturesRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (lyricsTableRefs) db.lyricsTable,
+                    if (trackFeaturesRefs) db.trackFeatures,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (lyricsTableRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Track,
+                          $TracksTable,
+                          LyricsTableData,
+                          $LyricsTableTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._lyricsTableRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).lyricsTableRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'track_id',
+                          typedResults: items,
+                        ),
+                      if (trackFeaturesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Track,
+                          $TracksTable,
+                          TrackFeature,
+                          $TrackFeaturesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TracksTableReferences
+                              ._trackFeaturesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TracksTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).trackFeaturesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'track_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -4778,7 +6744,7 @@ typedef $$TracksTableProcessedTableManager =
       $$TracksTableUpdateCompanionBuilder,
       (Track, $$TracksTableReferences),
       Track,
-      PrefetchHooks Function({bool lyricsTableRefs})
+      PrefetchHooks Function({bool lyricsTableRefs, bool trackFeaturesRefs})
     >;
 typedef $$LyricsTableTableCreateCompanionBuilder =
     LyricsTableCompanion Function({
@@ -5286,6 +7252,1353 @@ typedef $$SettingsEntriesTableProcessedTableManager =
       SettingsEntry,
       PrefetchHooks Function()
     >;
+typedef $$SubscriptionsTableCreateCompanionBuilder =
+    SubscriptionsCompanion Function({
+      required String id,
+      required String source,
+      required String ref,
+      Value<String> displayName,
+      Value<bool> enabled,
+      Value<int> sourceLimit,
+      Value<int> minDurationSec,
+      Value<DateTime?> lastCheckedAt,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$SubscriptionsTableUpdateCompanionBuilder =
+    SubscriptionsCompanion Function({
+      Value<String> id,
+      Value<String> source,
+      Value<String> ref,
+      Value<String> displayName,
+      Value<bool> enabled,
+      Value<int> sourceLimit,
+      Value<int> minDurationSec,
+      Value<DateTime?> lastCheckedAt,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$SubscriptionsTableReferences
+    extends BaseReferences<_$AppDatabase, $SubscriptionsTable, Subscription> {
+  $$SubscriptionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<$SubscriptionItemsTable, List<SubscriptionItem>>
+  _subscriptionItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.subscriptionItems,
+        aliasName: 'subscriptions__id__subscription_items__subscription_id',
+      );
+
+  $$SubscriptionItemsTableProcessedTableManager get subscriptionItemsRefs {
+    final manager = $$SubscriptionItemsTableTableManager(
+      $_db,
+      $_db.subscriptionItems,
+    ).filter((f) => f.subscriptionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _subscriptionItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SubscriptionsTableFilterComposer
+    extends Composer<_$AppDatabase, $SubscriptionsTable> {
+  $$SubscriptionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ref => $composableBuilder(
+    column: $table.ref,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sourceLimit => $composableBuilder(
+    column: $table.sourceLimit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get minDurationSec => $composableBuilder(
+    column: $table.minDurationSec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastCheckedAt => $composableBuilder(
+    column: $table.lastCheckedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> subscriptionItemsRefs(
+    Expression<bool> Function($$SubscriptionItemsTableFilterComposer f) f,
+  ) {
+    final $$SubscriptionItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.subscriptionItems,
+      getReferencedColumn: (t) => t.subscriptionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptionItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SubscriptionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SubscriptionsTable> {
+  $$SubscriptionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ref => $composableBuilder(
+    column: $table.ref,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sourceLimit => $composableBuilder(
+    column: $table.sourceLimit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get minDurationSec => $composableBuilder(
+    column: $table.minDurationSec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastCheckedAt => $composableBuilder(
+    column: $table.lastCheckedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SubscriptionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SubscriptionsTable> {
+  $$SubscriptionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get ref =>
+      $composableBuilder(column: $table.ref, builder: (column) => column);
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<int> get sourceLimit => $composableBuilder(
+    column: $table.sourceLimit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get minDurationSec => $composableBuilder(
+    column: $table.minDurationSec,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get lastCheckedAt => $composableBuilder(
+    column: $table.lastCheckedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  Expression<T> subscriptionItemsRefs<T extends Object>(
+    Expression<T> Function($$SubscriptionItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SubscriptionItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.subscriptionItems,
+          getReferencedColumn: (t) => t.subscriptionId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SubscriptionItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.subscriptionItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SubscriptionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SubscriptionsTable,
+          Subscription,
+          $$SubscriptionsTableFilterComposer,
+          $$SubscriptionsTableOrderingComposer,
+          $$SubscriptionsTableAnnotationComposer,
+          $$SubscriptionsTableCreateCompanionBuilder,
+          $$SubscriptionsTableUpdateCompanionBuilder,
+          (Subscription, $$SubscriptionsTableReferences),
+          Subscription,
+          PrefetchHooks Function({bool subscriptionItemsRefs})
+        > {
+  $$SubscriptionsTableTableManager(_$AppDatabase db, $SubscriptionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SubscriptionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SubscriptionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SubscriptionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<String> ref = const Value.absent(),
+                Value<String> displayName = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int> sourceLimit = const Value.absent(),
+                Value<int> minDurationSec = const Value.absent(),
+                Value<DateTime?> lastCheckedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SubscriptionsCompanion(
+                id: id,
+                source: source,
+                ref: ref,
+                displayName: displayName,
+                enabled: enabled,
+                sourceLimit: sourceLimit,
+                minDurationSec: minDurationSec,
+                lastCheckedAt: lastCheckedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String source,
+                required String ref,
+                Value<String> displayName = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int> sourceLimit = const Value.absent(),
+                Value<int> minDurationSec = const Value.absent(),
+                Value<DateTime?> lastCheckedAt = const Value.absent(),
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SubscriptionsCompanion.insert(
+                id: id,
+                source: source,
+                ref: ref,
+                displayName: displayName,
+                enabled: enabled,
+                sourceLimit: sourceLimit,
+                minDurationSec: minDurationSec,
+                lastCheckedAt: lastCheckedAt,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SubscriptionsTable, Subscription>(table),
+                  $$SubscriptionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({subscriptionItemsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (subscriptionItemsRefs) db.subscriptionItems,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (subscriptionItemsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      Subscription,
+                      $SubscriptionsTable,
+                      SubscriptionItem,
+                      $SubscriptionItemsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SubscriptionsTableReferences
+                          ._subscriptionItemsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SubscriptionsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).subscriptionItemsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'subscription_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SubscriptionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SubscriptionsTable,
+      Subscription,
+      $$SubscriptionsTableFilterComposer,
+      $$SubscriptionsTableOrderingComposer,
+      $$SubscriptionsTableAnnotationComposer,
+      $$SubscriptionsTableCreateCompanionBuilder,
+      $$SubscriptionsTableUpdateCompanionBuilder,
+      (Subscription, $$SubscriptionsTableReferences),
+      Subscription,
+      PrefetchHooks Function({bool subscriptionItemsRefs})
+    >;
+typedef $$SubscriptionItemsTableCreateCompanionBuilder =
+    SubscriptionItemsCompanion Function({
+      required String id,
+      required String subscriptionId,
+      required String itemKey,
+      required String title,
+      Value<String?> artist,
+      Value<int?> durationSec,
+      Value<String?> url,
+      Value<String> state,
+      Value<String?> entryId,
+      Value<String?> playlistId,
+      Value<String?> error,
+      required DateTime firstSeenAt,
+      Value<int> rowid,
+    });
+typedef $$SubscriptionItemsTableUpdateCompanionBuilder =
+    SubscriptionItemsCompanion Function({
+      Value<String> id,
+      Value<String> subscriptionId,
+      Value<String> itemKey,
+      Value<String> title,
+      Value<String?> artist,
+      Value<int?> durationSec,
+      Value<String?> url,
+      Value<String> state,
+      Value<String?> entryId,
+      Value<String?> playlistId,
+      Value<String?> error,
+      Value<DateTime> firstSeenAt,
+      Value<int> rowid,
+    });
+
+final class $$SubscriptionItemsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SubscriptionItemsTable,
+          SubscriptionItem
+        > {
+  $$SubscriptionItemsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SubscriptionsTable _subscriptionIdTable(_$AppDatabase db) => db
+      .subscriptions
+      .createAlias('subscription_items__subscription_id__subscriptions__id');
+
+  $$SubscriptionsTableProcessedTableManager get subscriptionId {
+    final $_column = $_itemColumn<String>('subscription_id')!;
+
+    final manager = $$SubscriptionsTableTableManager(
+      $_db,
+      $_db.subscriptions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_subscriptionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PlaylistEntriesTable _entryIdTable(_$AppDatabase db) => db
+      .playlistEntries
+      .createAlias('subscription_items__entry_id__playlist_entries__id');
+
+  $$PlaylistEntriesTableProcessedTableManager? get entryId {
+    final $_column = $_itemColumn<String>('entry_id');
+    if ($_column == null) return null;
+    final manager = $$PlaylistEntriesTableTableManager(
+      $_db,
+      $_db.playlistEntries,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_entryIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PlaylistsTable _playlistIdTable(_$AppDatabase db) => db.playlists
+      .createAlias('subscription_items__playlist_id__playlists__id');
+
+  $$PlaylistsTableProcessedTableManager? get playlistId {
+    final $_column = $_itemColumn<String>('playlist_id');
+    if ($_column == null) return null;
+    final manager = $$PlaylistsTableTableManager(
+      $_db,
+      $_db.playlists,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_playlistIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SubscriptionItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $SubscriptionItemsTable> {
+  $$SubscriptionItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemKey => $composableBuilder(
+    column: $table.itemKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationSec => $composableBuilder(
+    column: $table.durationSec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get firstSeenAt => $composableBuilder(
+    column: $table.firstSeenAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SubscriptionsTableFilterComposer get subscriptionId {
+    final $$SubscriptionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableFilterComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistEntriesTableFilterComposer get entryId {
+    final $$PlaylistEntriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.playlistEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistEntriesTableFilterComposer(
+            $db: $db,
+            $table: $db.playlistEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistsTableFilterComposer get playlistId {
+    final $$PlaylistsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.playlistId,
+      referencedTable: $db.playlists,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistsTableFilterComposer(
+            $db: $db,
+            $table: $db.playlists,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SubscriptionItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SubscriptionItemsTable> {
+  $$SubscriptionItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemKey => $composableBuilder(
+    column: $table.itemKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get artist => $composableBuilder(
+    column: $table.artist,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationSec => $composableBuilder(
+    column: $table.durationSec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get url => $composableBuilder(
+    column: $table.url,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get state => $composableBuilder(
+    column: $table.state,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get firstSeenAt => $composableBuilder(
+    column: $table.firstSeenAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SubscriptionsTableOrderingComposer get subscriptionId {
+    final $$SubscriptionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistEntriesTableOrderingComposer get entryId {
+    final $$PlaylistEntriesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.playlistEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistEntriesTableOrderingComposer(
+            $db: $db,
+            $table: $db.playlistEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistsTableOrderingComposer get playlistId {
+    final $$PlaylistsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.playlistId,
+      referencedTable: $db.playlists,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistsTableOrderingComposer(
+            $db: $db,
+            $table: $db.playlists,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SubscriptionItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SubscriptionItemsTable> {
+  $$SubscriptionItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get itemKey =>
+      $composableBuilder(column: $table.itemKey, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get artist =>
+      $composableBuilder(column: $table.artist, builder: (column) => column);
+
+  GeneratedColumn<int> get durationSec => $composableBuilder(
+    column: $table.durationSec,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get url =>
+      $composableBuilder(column: $table.url, builder: (column) => column);
+
+  GeneratedColumn<String> get state =>
+      $composableBuilder(column: $table.state, builder: (column) => column);
+
+  GeneratedColumn<String> get error =>
+      $composableBuilder(column: $table.error, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get firstSeenAt => $composableBuilder(
+    column: $table.firstSeenAt,
+    builder: (column) => column,
+  );
+
+  $$SubscriptionsTableAnnotationComposer get subscriptionId {
+    final $$SubscriptionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subscriptionId,
+      referencedTable: $db.subscriptions,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SubscriptionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.subscriptions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistEntriesTableAnnotationComposer get entryId {
+    final $$PlaylistEntriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.entryId,
+      referencedTable: $db.playlistEntries,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistEntriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.playlistEntries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PlaylistsTableAnnotationComposer get playlistId {
+    final $$PlaylistsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.playlistId,
+      referencedTable: $db.playlists,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PlaylistsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.playlists,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SubscriptionItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SubscriptionItemsTable,
+          SubscriptionItem,
+          $$SubscriptionItemsTableFilterComposer,
+          $$SubscriptionItemsTableOrderingComposer,
+          $$SubscriptionItemsTableAnnotationComposer,
+          $$SubscriptionItemsTableCreateCompanionBuilder,
+          $$SubscriptionItemsTableUpdateCompanionBuilder,
+          (SubscriptionItem, $$SubscriptionItemsTableReferences),
+          SubscriptionItem,
+          PrefetchHooks Function({
+            bool subscriptionId,
+            bool entryId,
+            bool playlistId,
+          })
+        > {
+  $$SubscriptionItemsTableTableManager(
+    _$AppDatabase db,
+    $SubscriptionItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SubscriptionItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SubscriptionItemsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SubscriptionItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> subscriptionId = const Value.absent(),
+                Value<String> itemKey = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String?> artist = const Value.absent(),
+                Value<int?> durationSec = const Value.absent(),
+                Value<String?> url = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<String?> entryId = const Value.absent(),
+                Value<String?> playlistId = const Value.absent(),
+                Value<String?> error = const Value.absent(),
+                Value<DateTime> firstSeenAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SubscriptionItemsCompanion(
+                id: id,
+                subscriptionId: subscriptionId,
+                itemKey: itemKey,
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                url: url,
+                state: state,
+                entryId: entryId,
+                playlistId: playlistId,
+                error: error,
+                firstSeenAt: firstSeenAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String subscriptionId,
+                required String itemKey,
+                required String title,
+                Value<String?> artist = const Value.absent(),
+                Value<int?> durationSec = const Value.absent(),
+                Value<String?> url = const Value.absent(),
+                Value<String> state = const Value.absent(),
+                Value<String?> entryId = const Value.absent(),
+                Value<String?> playlistId = const Value.absent(),
+                Value<String?> error = const Value.absent(),
+                required DateTime firstSeenAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SubscriptionItemsCompanion.insert(
+                id: id,
+                subscriptionId: subscriptionId,
+                itemKey: itemKey,
+                title: title,
+                artist: artist,
+                durationSec: durationSec,
+                url: url,
+                state: state,
+                entryId: entryId,
+                playlistId: playlistId,
+                error: error,
+                firstSeenAt: firstSeenAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SubscriptionItemsTable, SubscriptionItem>(table),
+                  $$SubscriptionItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({subscriptionId = false, entryId = false, playlistId = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (subscriptionId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.subscriptionId,
+                            referencedTable: $$SubscriptionItemsTableReferences
+                                ._subscriptionIdTable(db),
+                            referencedColumn: $$SubscriptionItemsTableReferences
+                                ._subscriptionIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (entryId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.entryId,
+                            referencedTable: $$SubscriptionItemsTableReferences
+                                ._entryIdTable(db),
+                            referencedColumn: $$SubscriptionItemsTableReferences
+                                ._entryIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (playlistId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.playlistId,
+                            referencedTable: $$SubscriptionItemsTableReferences
+                                ._playlistIdTable(db),
+                            referencedColumn: $$SubscriptionItemsTableReferences
+                                ._playlistIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$SubscriptionItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SubscriptionItemsTable,
+      SubscriptionItem,
+      $$SubscriptionItemsTableFilterComposer,
+      $$SubscriptionItemsTableOrderingComposer,
+      $$SubscriptionItemsTableAnnotationComposer,
+      $$SubscriptionItemsTableCreateCompanionBuilder,
+      $$SubscriptionItemsTableUpdateCompanionBuilder,
+      (SubscriptionItem, $$SubscriptionItemsTableReferences),
+      SubscriptionItem,
+      PrefetchHooks Function({
+        bool subscriptionId,
+        bool entryId,
+        bool playlistId,
+      })
+    >;
+typedef $$TrackFeaturesTableCreateCompanionBuilder =
+    TrackFeaturesCompanion Function({
+      required String trackId,
+      required String featuresJson,
+      required String engineVersion,
+      required DateTime analyzedAt,
+      Value<int> rowid,
+    });
+typedef $$TrackFeaturesTableUpdateCompanionBuilder =
+    TrackFeaturesCompanion Function({
+      Value<String> trackId,
+      Value<String> featuresJson,
+      Value<String> engineVersion,
+      Value<DateTime> analyzedAt,
+      Value<int> rowid,
+    });
+
+final class $$TrackFeaturesTableReferences
+    extends BaseReferences<_$AppDatabase, $TrackFeaturesTable, TrackFeature> {
+  $$TrackFeaturesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TracksTable _trackIdTable(_$AppDatabase db) =>
+      db.tracks.createAlias('track_features__track_id__tracks__id');
+
+  $$TracksTableProcessedTableManager get trackId {
+    final $_column = $_itemColumn<String>('track_id')!;
+
+    final manager = $$TracksTableTableManager(
+      $_db,
+      $_db.tracks,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_trackIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TrackFeaturesTableFilterComposer
+    extends Composer<_$AppDatabase, $TrackFeaturesTable> {
+  $$TrackFeaturesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get featuresJson => $composableBuilder(
+    column: $table.featuresJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get engineVersion => $composableBuilder(
+    column: $table.engineVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get analyzedAt => $composableBuilder(
+    column: $table.analyzedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TracksTableFilterComposer get trackId {
+    final $$TracksTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableFilterComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackFeaturesTableOrderingComposer
+    extends Composer<_$AppDatabase, $TrackFeaturesTable> {
+  $$TrackFeaturesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get featuresJson => $composableBuilder(
+    column: $table.featuresJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get engineVersion => $composableBuilder(
+    column: $table.engineVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get analyzedAt => $composableBuilder(
+    column: $table.analyzedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TracksTableOrderingComposer get trackId {
+    final $$TracksTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableOrderingComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackFeaturesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TrackFeaturesTable> {
+  $$TrackFeaturesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get featuresJson => $composableBuilder(
+    column: $table.featuresJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get engineVersion => $composableBuilder(
+    column: $table.engineVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get analyzedAt => $composableBuilder(
+    column: $table.analyzedAt,
+    builder: (column) => column,
+  );
+
+  $$TracksTableAnnotationComposer get trackId {
+    final $$TracksTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackId,
+      referencedTable: $db.tracks,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TracksTableAnnotationComposer(
+            $db: $db,
+            $table: $db.tracks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TrackFeaturesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TrackFeaturesTable,
+          TrackFeature,
+          $$TrackFeaturesTableFilterComposer,
+          $$TrackFeaturesTableOrderingComposer,
+          $$TrackFeaturesTableAnnotationComposer,
+          $$TrackFeaturesTableCreateCompanionBuilder,
+          $$TrackFeaturesTableUpdateCompanionBuilder,
+          (TrackFeature, $$TrackFeaturesTableReferences),
+          TrackFeature,
+          PrefetchHooks Function({bool trackId})
+        > {
+  $$TrackFeaturesTableTableManager(_$AppDatabase db, $TrackFeaturesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TrackFeaturesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TrackFeaturesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TrackFeaturesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> trackId = const Value.absent(),
+                Value<String> featuresJson = const Value.absent(),
+                Value<String> engineVersion = const Value.absent(),
+                Value<DateTime> analyzedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TrackFeaturesCompanion(
+                trackId: trackId,
+                featuresJson: featuresJson,
+                engineVersion: engineVersion,
+                analyzedAt: analyzedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String trackId,
+                required String featuresJson,
+                required String engineVersion,
+                required DateTime analyzedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TrackFeaturesCompanion.insert(
+                trackId: trackId,
+                featuresJson: featuresJson,
+                engineVersion: engineVersion,
+                analyzedAt: analyzedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TrackFeaturesTable, TrackFeature>(table),
+                  $$TrackFeaturesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({trackId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (trackId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.trackId,
+                        referencedTable: $$TrackFeaturesTableReferences
+                            ._trackIdTable(db),
+                        referencedColumn: $$TrackFeaturesTableReferences
+                            ._trackIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TrackFeaturesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TrackFeaturesTable,
+      TrackFeature,
+      $$TrackFeaturesTableFilterComposer,
+      $$TrackFeaturesTableOrderingComposer,
+      $$TrackFeaturesTableAnnotationComposer,
+      $$TrackFeaturesTableCreateCompanionBuilder,
+      $$TrackFeaturesTableUpdateCompanionBuilder,
+      (TrackFeature, $$TrackFeaturesTableReferences),
+      TrackFeature,
+      PrefetchHooks Function({bool trackId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5300,4 +8613,10 @@ class $AppDatabaseManager {
       $$LyricsTableTableTableManager(_db, _db.lyricsTable);
   $$SettingsEntriesTableTableManager get settingsEntries =>
       $$SettingsEntriesTableTableManager(_db, _db.settingsEntries);
+  $$SubscriptionsTableTableManager get subscriptions =>
+      $$SubscriptionsTableTableManager(_db, _db.subscriptions);
+  $$SubscriptionItemsTableTableManager get subscriptionItems =>
+      $$SubscriptionItemsTableTableManager(_db, _db.subscriptionItems);
+  $$TrackFeaturesTableTableManager get trackFeatures =>
+      $$TrackFeaturesTableTableManager(_db, _db.trackFeatures);
 }

@@ -103,6 +103,75 @@ class SettingsEntries extends Table {
   String get tableName => 'settings';
 }
 
+/// A followed artist/channel whose new tracks are picked up automatically.
+/// `source` is the upstream kind (`youtube` now, `yandex` later); `ref` is the
+/// canonical upstream identifier (for YouTube the canonical channel URL).
+class Subscriptions extends Table {
+  TextColumn get id => text()();
+  TextColumn get source => text()();
+  TextColumn get ref => text()();
+  TextColumn get displayName => text().withDefault(const Constant(''))();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  IntColumn get sourceLimit => integer().withDefault(const Constant(30))();
+  IntColumn get minDurationSec => integer().withDefault(const Constant(0))();
+  DateTimeColumn get lastCheckedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {source, ref},
+  ];
+}
+
+/// One upstream item (video/track) seen for a subscription. `itemKey` is the
+/// stable upstream id (YouTube video id), `state` moves new → queued →
+/// done/failed, or jumps to skipped for filtered/unavailable items.
+class SubscriptionItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get subscriptionId =>
+      text().references(Subscriptions, #id, onDelete: KeyAction.cascade)();
+  TextColumn get itemKey => text()();
+  TextColumn get title => text()();
+  TextColumn get artist => text().nullable()();
+  IntColumn get durationSec => integer().nullable()();
+  TextColumn get url => text().nullable()();
+  TextColumn get state => text().withDefault(const Constant('new'))();
+  TextColumn get entryId =>
+      text().nullable().references(PlaylistEntries, #id, onDelete: KeyAction.setNull)();
+  TextColumn get playlistId =>
+      text().nullable().references(Playlists, #id, onDelete: KeyAction.setNull)();
+  TextColumn get error => text().nullable()();
+  DateTimeColumn get firstSeenAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {subscriptionId, itemKey},
+  ];
+}
+
+/// Bliss feature vector for a library track, keyed by the track row. Stored
+/// as JSON text so exports and diagnostics stay readable; `engineVersion`
+/// records which blissid-core produced it so an engine bump can re-analyse.
+class TrackFeatures extends Table {
+  TextColumn get trackId =>
+      text().references(Tracks, #id, onDelete: KeyAction.cascade)();
+  TextColumn get featuresJson => text()();
+  TextColumn get engineVersion => text()();
+  DateTimeColumn get analyzedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {trackId};
+
+  @override
+  String get tableName => 'track_features';
+}
+
 @DriftDatabase(
   tables: [
     Playlists,
@@ -110,17 +179,28 @@ class SettingsEntries extends Table {
     Tracks,
     LyricsTable,
     SettingsEntries,
+    Subscriptions,
+    SubscriptionItems,
+    TrackFeatures,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 5;
 
   Future<bool> _hasColumn(String table, String column) async {
     final rows = await customSelect('PRAGMA table_info($table)').get();
     return rows.any((row) => row.data['name'] == column);
+  }
+
+  Future<bool> _hasTable(String table) async {
+    final row = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      variables: [Variable<String>(table)],
+    ).getSingleOrNull();
+    return row != null;
   }
 
   @override
@@ -153,6 +233,22 @@ class AppDatabase extends _$AppDatabase {
         }
         if (!await _hasColumn('playlists', 'paused')) {
           await m.addColumn(playlists, playlists.paused);
+        }
+      }
+      if (from < 4) {
+        // v4: subscriptions + their discovered items. Guarded so a stale
+        // user_version marker on an already-v4 database stays harmless.
+        if (!await _hasTable('subscriptions')) {
+          await m.createTable(subscriptions);
+        }
+        if (!await _hasTable('subscription_items')) {
+          await m.createTable(subscriptionItems);
+        }
+      }
+      if (from < 5) {
+        // v5: per-track Bliss feature vectors.
+        if (!await _hasTable('track_features')) {
+          await m.createTable(trackFeatures);
         }
       }
     },
