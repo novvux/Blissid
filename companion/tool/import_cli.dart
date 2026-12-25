@@ -165,7 +165,11 @@ Future<void> _run(_Options options) async {
       db: db,
       supportDir: supportDir,
       coreLib: options.coreLib,
-      saveSettings: true,
+      // Only explicit path/token overrides are persisted so CLI flags such as
+      // --format or --no-lyrics do not silently change the GUI's saved settings.
+      saveSettings: options.libraryRoot != null ||
+          options.pathTemplate != null ||
+          options.token != null,
       prepareSettings: (settings) {
         var next = settings;
         if (options.libraryRoot != null) {
@@ -174,16 +178,19 @@ Future<void> _run(_Options options) async {
         if (options.pathTemplate != null) {
           next = next.copyWith(pathTemplate: options.pathTemplate!);
         }
-        return next.copyWith(
-          audioFormat: options.format,
-          audioQuality: options.quality,
-          cookiesFile: options.cookies ?? next.cookiesFile,
-          proxy: options.proxy ?? next.proxy,
-          lyricsEnabled: options.lyrics,
-          keepInfoJson: options.keepInfoJson,
-          yandexToken: options.token ?? next.yandexToken,
-        );
+        if (options.token != null) {
+          next = next.copyWith(yandexToken: options.token!);
+        }
+        return next;
       },
+      effectiveSettings: (settings) => settings.copyWith(
+        audioFormat: options.format,
+        audioQuality: options.quality,
+        cookiesFile: options.cookies ?? settings.cookiesFile,
+        proxy: options.proxy ?? settings.proxy,
+        lyricsEnabled: options.lyrics,
+        keepInfoJson: options.keepInfoJson,
+      ),
     );
     final settings = setup.settings;
     final service = setup.importService;

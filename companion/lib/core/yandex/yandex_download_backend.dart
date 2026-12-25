@@ -13,10 +13,11 @@ import 'yandex_config.dart';
 import 'yandex_music_client.dart';
 import 'yandex_music_url.dart';
 
-/// Yandex Music acquisition. Listing/resolution goes through the Yandex API
-/// client; downloading runs the bundled `yandex_music_downloader` binary once
-/// per track (album/track URL) with a private config.toml next to a hardlink
-/// of the binary in the entry's quarantine directory.
+/// Yandex Music acquisition (Linux desktop only). Listing/resolution goes
+/// through the Yandex API client; downloading runs the user-supplied external
+/// `yandex_music_downloader` binary once per track (album/track URL) with a
+/// private config.toml next to a hardlink of the binary in the entry's
+/// quarantine directory. The binary is not shipped with the companion.
 ///
 /// The binary tags the file itself (tags, embedded cover, synced lyrics), so
 /// the orchestrator runs in `preserveTags` mode for Yandex entries.

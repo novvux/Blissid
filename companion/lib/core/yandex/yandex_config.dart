@@ -8,6 +8,11 @@ const yandexDefaultAlbumTemplate = '{album_artist} - {album_title}';
 const yandexDefaultTrackTemplate = '{track_num_pad} - {title}';
 const yandexDownloaderBinaryName = 'yandex_music_downloader';
 
+/// Yandex Music acquisition currently relies on an external Linux binary that
+/// locates `config.toml` next to `/proc/self/exe`. Gate the Yandex UI and
+/// backends on Linux so other platforms never attempt an unsupported download.
+bool get yandexMusicSupported => Platform.isLinux;
+
 /// Maps our audio format choice onto the downloader's numeric format.
 ///
 /// The downloader only knows 1=AAC64, 2=AAC192, 3=AAC256/MP3 320 and 4=FLAC.
@@ -69,7 +74,11 @@ String buildYandexConfig({
 String maskSecret(String text, String secret) {
   final trimmed = secret.trim();
   if (trimmed.isEmpty) return text;
-  return text.replaceAll(secret, '***').replaceAll(trimmed, '***');
+  final encoded = Uri.encodeComponent(trimmed);
+  return text
+      .replaceAll(secret, '***')
+      .replaceAll(trimmed, '***')
+      .replaceAll(encoded, '***');
 }
 
 /// Resolves the downloader binary: explicit setting, then `PATH`, then
@@ -77,6 +86,7 @@ String maskSecret(String text, String secret) {
 String? resolveYandexDownloaderPath({
   String configured = '',
   Map<String, String>? environment,
+  String? pathSeparator,
 }) {
   final explicit = configured.trim();
   if (explicit.isNotEmpty) {
@@ -84,7 +94,8 @@ String? resolveYandexDownloaderPath({
   }
   final env = environment ?? Platform.environment;
   final pathEnv = env['PATH'] ?? '';
-  for (final dir in pathEnv.split(':')) {
+  final separator = pathSeparator ?? (Platform.isWindows ? ';' : ':');
+  for (final dir in pathEnv.split(separator)) {
     final trimmed = dir.trim();
     if (trimmed.isEmpty) continue;
     final candidate = p.join(trimmed, yandexDownloaderBinaryName);

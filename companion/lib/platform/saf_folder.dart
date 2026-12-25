@@ -65,6 +65,26 @@ class SafFolderChannel {
         'path': path,
       });
 
+  /// Streams a library file out of a SAF tree for local analysis. The Android
+  /// side implements `openReadSession`/`readChunk`/`closeReadSession`.
+  Future<int?> openReadSession(String treeUri, String path, {int start = 0}) =>
+      channel.invokeMethod<int>('openReadSession', {
+        'treeUri': treeUri,
+        'path': path,
+        'start': start,
+      });
+
+  Future<Uint8List?> readChunk(int sessionId, {int maxBytes = 4 * 1024 * 1024}) =>
+      channel.invokeMethod<Uint8List>('readChunk', {
+        'sessionId': sessionId,
+        'maxBytes': maxBytes,
+      });
+
+  Future<void> closeReadSession(int sessionId) =>
+      channel.invokeMethod<void>('closeReadSession', {
+        'sessionId': sessionId,
+      });
+
   /// APK size, extracted engine cache size and app-folder library size.
   Future<Map<String, int>?> storageInfo() async {
     final raw = await channel.invokeMapMethod<String, Object>('storageInfo');

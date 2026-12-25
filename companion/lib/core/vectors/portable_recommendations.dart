@@ -140,6 +140,11 @@ Future<PortableRecommendationsDocument> buildPortableRecommendations(
 
 /// `~/Download/blissid-recommendations.json` (creates the folder on write).
 String defaultPortableExportPath({String? home, String? libraryRoot}) {
+  // Android has no HOME env var; a SAF libraryRoot (content://...) cannot be
+  // used as an output path either. Export to shared downloads instead.
+  if (home == null && Platform.isAndroid) {
+    return '/sdcard/Download/blissid-recommendations.json';
+  }
   final envHome = home ?? Platform.environment['HOME'];
   final root = envHome != null && envHome.trim().isNotEmpty
       ? envHome.trim()

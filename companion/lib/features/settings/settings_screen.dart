@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../core/library/path_template.dart';
 import '../../core/settings/companion_settings.dart';
+import '../../core/yandex/yandex_config.dart';
 import '../../core/youtube/android_tools.dart';
 import '../sync/sync_provider.dart';
 import '../common/widgets.dart';
@@ -32,6 +33,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _yandexToken = TextEditingController();
   final _yandexDownloader = TextEditingController();
   String _root = '';
+  bool _useDirectoryLayout = false;
   String _format = 'opus';
   int _concurrency = 1;
   bool _lyrics = true;
@@ -225,6 +227,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (_loaded) return;
     _loaded = true;
     _root = settings.libraryRoot;
+    _useDirectoryLayout = settings.useDirectoryLayout;
     _template.text = settings.pathTemplate;
     _quality.text = settings.audioQuality;
     _proxy.text = settings.proxy;
@@ -252,6 +255,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final current = await repository.load();
     final updated = current.copyWith(
       libraryRoot: _root,
+      useDirectoryLayout: _useDirectoryLayout,
       pathTemplate: _template.text.trim().isEmpty
           ? PathTemplate.defaultTemplate
           : _template.text.trim(),
@@ -380,21 +384,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           SectionCard(
-            title: 'Path template',
-            subtitle:
-                '{albumArtist}/{year} - {album}/{track:02} - {title}.{ext}',
-            child: TextField(
-              controller: _template,
-              onChanged: (_) {
-                setState(() {});
-                _markDirty();
-              },
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                errorText: templateError ? 'Unknown template field' : null,
-                helperText:
-                    'Fields: ${PathTemplate.knownFields.join(', ')}',
-              ),
+            title: 'Directory layout',
+            subtitle: _useDirectoryLayout
+                ? 'Subfolders by path template; subscriptions pull full '
+                    'artist/channel discography.'
+                : 'Audio files are dumped directly into the library folder; '
+                    'subscriptions pull recent uploads only.',
+            child: Column(
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Use directory layout & full discography'),
+                  subtitle: const Text(
+                    'Off: flat audio files. On: path template + full discography.',
+                  ),
+                  value: _useDirectoryLayout,
+                  onChanged: (value) {
+                    setState(() => _useDirectoryLayout = value);
+                    _markDirty();
+                  },
+                ),
+                TextField(
+                  controller: _template,
+                  enabled: _useDirectoryLayout,
+                  onChanged: (_) {
+                    setState(() {});
+                    _markDirty();
+                  },
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
+                    errorText: _useDirectoryLayout && templateError
+                        ? 'Unknown template field'
+                        : null,
+                    helperText:
+                        'Fields: ${PathTemplate.knownFields.join(', ')}',
+                  ),
+                ),
+              ],
             ),
           ),
           SectionCard(
@@ -530,37 +556,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
-          SectionCard(
-            title: 'Yandex Music',
-            subtitle:
-                'Token stays in the local database and is never printed. '
-                'Used for Yandex Music links and artist subscriptions.',
-            child: Column(
-              children: [
-                TextField(
-                  controller: _yandexToken,
-                  obscureText: true,
-                  onChanged: (_) => _markDirty(),
-                  decoration: const InputDecoration(
-                    labelText: 'Yandex Music OAuth token',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+          if (yandexMusicSupported)
+            SectionCard(
+              title: 'Yandex Music',
+              subtitle:
+                  'Requires the external yandex_music_downloader binary on '
+                  'Linux. Token stays in the local database and is never printed. '
+                  'Used for Yandex Music links and artist subscriptions.',
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _yandexToken,
+                    obscureText: true,
+                    onChanged: (_) => _markDirty(),
+                    decoration: const InputDecoration(
+                      labelText: 'Yandex Music OAuth token',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _yandexDownloader,
-                  onChanged: (_) => _markDirty(),
-                  decoration: const InputDecoration(
-                    labelText: 'yandex_music_downloader path (optional)',
-                    hintText: 'empty = PATH or ~/.local/bin',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _yandexDownloader,
+                    onChanged: (_) => _markDirty(),
+                    decoration: const InputDecoration(
+                      labelText: 'yandex_music_downloader path (optional)',
+                      hintText: 'empty = PATH or ~/.local/bin',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           if (Platform.isAndroid)
             SectionCard(
               title: 'Optional engines',

@@ -59,6 +59,10 @@ void main() {
     expect(sanitized, isNot(contains('super-secret-value')));
     expect(sanitized, contains('***'));
     expect(maskSecret('nothing', ''), 'nothing');
+    expect(
+      maskSecret('401 for token%20super-secret-value end', 'super-secret-value'),
+      isNot(contains('super-secret-value')),
+    );
   });
 
   test('resolves the downloader from setting, PATH, then ~/.local/bin', () {
@@ -112,6 +116,14 @@ void main() {
         environment: {'PATH': '/nonexistent', 'HOME': temp.path},
       ),
       isNull,
+    );
+    expect(
+      resolveYandexDownloaderPath(
+        configured: '',
+        environment: {'PATH': '${p.join(temp.path, 'other')};${pathDir.path}'},
+        pathSeparator: ';',
+      ),
+      pathBin.absolute.path,
     );
   });
 }

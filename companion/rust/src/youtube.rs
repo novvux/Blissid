@@ -21,18 +21,51 @@ pub const DOWNLOAD_PROGRESS_FILE: &str = ".blissid-download-progress";
 pub const DOWNLOAD_CANCEL_FILE: &str = ".blissid-download-cancel";
 pub const DOWNLOAD_LOG_FILE: &str = ".blissid-download-log";
 
-/// yt-dlp YouTube player clients to request, in fallback order. This yt-dlp
-/// release dropped the older embedded/music clients; `visionos` and
-/// `android_vr` still work without cookies and without a JS runtime, while the
-/// default web clients often hit YouTube's "Sign in to confirm you're not a
-/// bot" wall from datacenter IPs. When the user supplies `--cookies` they
-/// still take precedence inside yt-dlp.
+/// Default yt-dlp YouTube player clients, in fallback order. These work
+/// without cookies or a JS runtime when default web clients hit YouTube's
+/// "Sign in to confirm you're not a bot" wall from datacenter IPs.
 pub const YOUTUBE_PLAYER_CLIENTS: &str = "visionos,android_vr";
 
-/// Adds the YouTube extractor options used by both resolution and download.
-fn push_youtube_extractor_args(args: &mut Vec<String>) {
-    args.push("--extractor-args".into());
-    args.push(format!("youtube:player_client={YOUTUBE_PLAYER_CLIENTS}"));
+/// Environment override for [YOUTUBE_PLAYER_CLIENTS]. Set it to a comma-separated
+/// client list to adapt to yt-dlp/YouTube changes, or to an empty string to
+/// disable the override entirely (e.g. for cookie-authenticated runs).
+pub const YOUTUBE_PLAYER_CLIENTS_ENV: &str = "BLISSID_YOUTUBE_PLAYER_CLIENTS";
+
+fn youtube_player_clients(env_value: Option<&str>) -> Option<String> {
+    match env_value {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_owned())
+            }
+        }
+        None => Some(YOUTUBE_PLAYER_CLIENTS.to_owned()),
+    }
+}
+
+fn is_youtube_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("youtube.com") || lower.contains("youtu.be")
+}
+
+/// Adds the YouTube extractor options only for YouTube URLs and only when no
+/// cookies are supplied, so cookie-authenticated runs keep yt-dlp's default
+/// client selection and other extractors are untouched.
+fn push_youtube_extractor_args(
+    args: &mut Vec<String>,
+    url: &str,
+    has_cookies: bool,
+) {
+    if has_cookies || !is_youtube_url(url) {
+        return;
+    }
+    let env_value = std::env::var(YOUTUBE_PLAYER_CLIENTS_ENV).ok();
+    if let Some(clients) = youtube_player_clients(env_value.as_deref()) {
+        args.push("--extractor-args".into());
+        args.push(format!("youtube:player_client={clients}"));
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -347,7 +380,11 @@ pub fn resolve_playlist(
         args.push("--playlist-end".into());
         args.push(end.to_string());
     }
-    push_youtube_extractor_args(&mut args);
+    push_youtube_extractor_args(
+        &mut args,
+        url,
+        cookies_file.is_some_and(|c| !c.trim().is_empty()),
+    );
     push_network_args(&mut args, cookies_file, proxy);
     args.push(url.into());
     let output = crate::media::run("yt-dlp", &args)?;
@@ -488,7 +525,12 @@ fn download_with_program(
         "-o".into(),
         template.to_string_lossy().into_owned(),
     ];
-    push_youtube_extractor_args(&mut args);
+    push_youtube_extractor_args(
+        &mut args,
+        video_url,
+        cookies_file.is_some_and(|c| !c.trim().is_empty())
+            || cookies_from_browser.is_some_and(|b| !b.trim().is_empty()),
+    );
     push_network_args(&mut args, cookies_file, proxy);
     if let Some(browser) = cookies_from_browser.filter(|b| !b.is_empty()) {
         args.push("--cookies-from-browser".into());
@@ -799,16 +841,48 @@ mod tests {
 
     #[test]
     fn requests_forgiving_youtube_clients() {
+        let env_value = std::env::var(YOUTUBE_PLAYER_CLIENTS_ENV).ok();
+        let expected_clients = youtube_player_clients(env_value.as_deref());
         let mut args = Vec::new();
-        push_youtube_extractor_args(&mut args);
-        assert_eq!(
-            args,
-            vec![
-                "--extractor-args".to_owned(),
-                format!("youtube:player_client={YOUTUBE_PLAYER_CLIENTS}"),
-            ]
+        push_youtube_extractor_args(
+            &mut args,
+            "https://www.youtube.com/watch?v=abc",
+            false,
         );
+        match expected_clients {
+            Some(clients) => assert_eq!(
+                args,
+                vec![
+                    "--extractor-args".to_owned(),
+                    format!("youtube:player_client={clients}"),
+                ]
+            ),
+            None => assert!(args.is_empty()),
+        }
         assert!(YOUTUBE_PLAYER_CLIENTS.contains("visionos"));
+        assert_eq!(
+            youtube_player_clients(Some("web_creator")),
+            Some("web_creator".to_owned())
+        );
+        assert_eq!(youtube_player_clients(Some("  ")), None);
+    }
+
+    #[test]
+    fn skips_youtube_client_override_for_cookies_and_other_extractors() {
+        let mut args = Vec::new();
+        push_youtube_extractor_args(
+            &mut args,
+            "https://www.youtube.com/watch?v=abc",
+            true,
+        );
+        assert!(args.is_empty());
+        push_youtube_extractor_args(
+            &mut args,
+            "https://soundcloud.com/artist/track",
+            false,
+        );
+        assert!(args.is_empty());
+        assert!(is_youtube_url("https://music.youtube.com/@channel/videos"));
     }
 
     #[test]

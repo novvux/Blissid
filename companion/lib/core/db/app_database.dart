@@ -254,6 +254,12 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // The Linux desktop GUI and headless tools (including the systemd timer)
+      // share one SQLite file across processes. WAL allows readers while
+      // another process writes, and busy_timeout avoids immediate SQLITE_BUSY
+      // errors when two processes commit at the same time.
+      await customStatement('PRAGMA busy_timeout = 10000');
+      await customStatement('PRAGMA journal_mode = WAL');
     },
   );
 }

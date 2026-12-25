@@ -8,6 +8,7 @@ import '../db/app_database.dart';
 class CompanionSettings {
   const CompanionSettings({
     this.libraryRoot = '',
+    this.useDirectoryLayout = false,
     this.pathTemplate =
         '{albumArtist}/{year} - {album}/{track:02} - {title}.{ext}',
     this.audioFormat = 'opus',
@@ -26,6 +27,11 @@ class CompanionSettings {
   });
 
   final String libraryRoot;
+
+  /// When false (default) audio files are dumped flat into [libraryRoot] and
+  /// subscriptions only pull recent uploads. When true, [pathTemplate] creates
+  /// subfolders and subscriptions attempt to pull the full discography.
+  final bool useDirectoryLayout;
   final String pathTemplate;
   final String audioFormat;
   final String audioQuality;
@@ -47,6 +53,7 @@ class CompanionSettings {
 
   CompanionSettings copyWith({
     String? libraryRoot,
+    bool? useDirectoryLayout,
     String? pathTemplate,
     String? audioFormat,
     String? audioQuality,
@@ -63,6 +70,7 @@ class CompanionSettings {
   }) {
     return CompanionSettings(
       libraryRoot: libraryRoot ?? this.libraryRoot,
+      useDirectoryLayout: useDirectoryLayout ?? this.useDirectoryLayout,
       pathTemplate: pathTemplate ?? this.pathTemplate,
       audioFormat: audioFormat ?? this.audioFormat,
       audioQuality: audioQuality ?? this.audioQuality,
@@ -83,6 +91,7 @@ class CompanionSettings {
 
   Map<String, String> toMap() => {
     'libraryRoot': libraryRoot,
+    'useDirectoryLayout': '$useDirectoryLayout',
     'pathTemplate': pathTemplate,
     'audioFormat': audioFormat,
     'audioQuality': audioQuality,
@@ -105,6 +114,7 @@ class CompanionSettings {
     int? number(String key) => map[key] == null ? null : int.tryParse(map[key]!);
     return CompanionSettings(
       libraryRoot: map['libraryRoot'] ?? defaults.libraryRoot,
+      useDirectoryLayout: flag('useDirectoryLayout', defaults.useDirectoryLayout),
       pathTemplate: map['pathTemplate'] ?? defaults.pathTemplate,
       audioFormat: map['audioFormat'] ?? defaults.audioFormat,
       audioQuality: map['audioQuality'] ?? defaults.audioQuality,

@@ -80,6 +80,7 @@ String? findCoreLibrary(String? explicit) {
   final roots = <String>{Directory.current.path};
   final fromScript = _scriptProjectRoot();
   if (fromScript != null) roots.add(fromScript);
+  final candidates = <File>[];
   for (final root in roots) {
     for (final relative in [
       'build/linux/x64/debug/bundle/lib/libblissid_companion_core.so',
@@ -90,11 +91,15 @@ String? findCoreLibrary(String? explicit) {
       'rust/target/debug/libblissid_companion_core.so',
       'rust/target/release/libblissid_companion_core.so',
     ]) {
-      final candidate = p.join(root, relative);
-      if (File(candidate).existsSync()) return File(candidate).absolute.path;
+      final candidate = File(p.join(root, relative));
+      if (candidate.existsSync()) candidates.add(candidate.absolute);
     }
   }
-  return null;
+  // Prefer the newest build so a stale bundled .so from an older revision does
+  // not fail the flutter_rust_bridge content-hash check at startup.
+  if (candidates.isEmpty) return null;
+  candidates.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+  return candidates.first.path;
 }
 
 /// Fully wired headless import environment: database, Rust core, HTTP clients,
@@ -134,6 +139,7 @@ class CliImportSetup {
     required Directory supportDir,
     String? coreLib,
     CompanionSettings Function(CompanionSettings settings)? prepareSettings,
+    CompanionSettings Function(CompanionSettings settings)? effectiveSettings,
     bool saveSettings = false,
   }) async {
     final repository = SettingsRepository(db);
@@ -141,6 +147,11 @@ class CliImportSetup {
     if (prepareSettings != null) {
       settings = prepareSettings(settings);
       if (saveSettings) await repository.save(settings);
+    }
+    // Runtime-only overrides (e.g. --format, --no-lyrics) apply to this CLI
+    // run without clobbering the GUI's saved settings in the shared database.
+    if (effectiveSettings != null) {
+      settings = effectiveSettings(settings);
     }
     if (settings.libraryRoot.trim().isEmpty) {
       throw const CliUsageException(

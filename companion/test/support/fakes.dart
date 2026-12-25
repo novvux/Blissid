@@ -44,6 +44,7 @@ class FakeDownloadBackend implements DownloadBackend {
   final PlaylistPreview preview;
   int downloads = 0;
   final List<String> downloadedIds = [];
+  final Set<String> failVideoIds = {};
 
   @override
   Future<PlaylistPreview> resolve(
@@ -65,6 +66,9 @@ class FakeDownloadBackend implements DownloadBackend {
   }) async {
     downloads++;
     downloadedIds.add(entry.videoId);
+    if (failVideoIds.contains(entry.videoId)) {
+      throw StateError('transient download failure for ${entry.videoId}');
+    }
     final dir = Directory(workDir)..createSync(recursive: true);
     final audio = File('${dir.path}/${entry.videoId}.opus')
       ..writeAsBytesSync(List<int>.generate(64, (i) => i));

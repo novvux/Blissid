@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:io';
+
 import 'library_file_system.dart';
 import 'path_template.dart';
 import 'sanitizer.dart';
@@ -7,11 +9,13 @@ import 'track_metadata.dart';
 class LibraryPublishResult {
   const LibraryPublishResult({
     required this.relativePath,
+    this.coverPath,
     this.lyricsPath,
     this.infoJsonPath,
   });
 
   final String relativePath;
+  final String? coverPath;
   final String? lyricsPath;
   final String? infoJsonPath;
 }
@@ -74,6 +78,7 @@ class LibraryWriter {
     required TrackMetadata track,
     required String localAudioPath,
     required String extension,
+    String? coverPath,
     String? lrcText,
     String? infoJsonText,
   }) async {
@@ -83,18 +88,28 @@ class LibraryWriter {
     await fs.ensureDirectory(dir);
     await fs.importFile(localAudioPath, relativePath);
 
+    final stem = _withoutExtension(relativePath);
+    // Write a per-track cover sidecar next to the audio. The Android player
+    // prefers embedded artwork and falls back to `<track name>.jpg`, so this
+    // also covers formats/containers where embedded pictures are not read.
+    String? publishedCover;
+    if (coverPath != null && await File(coverPath).exists()) {
+      publishedCover = '$stem.jpg';
+      await fs.importFile(coverPath, publishedCover);
+    }
     String? lyricsPath;
     if (lrcText != null && lrcText.trim().isNotEmpty) {
-      lyricsPath = '${_withoutExtension(relativePath)}.lrc';
+      lyricsPath = '$stem.lrc';
       await fs.writeText(lyricsPath, lrcText);
     }
     String? infoJsonPath;
     if (infoJsonText != null && infoJsonText.trim().isNotEmpty) {
-      infoJsonPath = '${_withoutExtension(relativePath)}.info.json';
+      infoJsonPath = '$stem.info.json';
       await fs.writeText(infoJsonPath, infoJsonText);
     }
     return LibraryPublishResult(
       relativePath: relativePath,
+      coverPath: publishedCover,
       lyricsPath: lyricsPath,
       infoJsonPath: infoJsonPath,
     );

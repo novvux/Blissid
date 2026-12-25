@@ -154,12 +154,21 @@ flutter_rust_bridge_codegen generate
 
 ## Yandex Music
 
+Yandex Music import and artist subscriptions are **Linux desktop only** and
+require the external, user-supplied `yandex_music_downloader` binary (it is not
+bundled with the companion; place it in `~/.local/bin` or set its path in
+Settings → Yandex Music). The binary locates `config.toml` via
+`/proc/self/exe`, so the companion writes a private per-entry config next to a
+hardlink of the binary and removes it after the download. It is not shipped
+here, and live downloads have not been verified against Yandex Music — only the
+API parsing and fixture-based error handling are covered by tests.
+
 `music.yandex.ru` album, track, artist and user-playlist links are accepted by
-the import screen and the CLIs. Downloads use the bundled
-`yandex_music_downloader` binary (put it in `~/.local/bin` or set the path in
-Settings → Yandex Music) and an OAuth token (Settings → Yandex Music, or
-`--token` on the CLI; the token is never printed). The downloader writes tags,
-cover art and synced lyrics itself, so those files are not re-tagged through
+the import screen and the CLIs. An OAuth token is required for downloads
+(Settings → Yandex Music, or `--token` on the CLI; the token is never printed,
+but note that CLI arguments are visible in the local process list, so prefer
+the Settings field on shared machines). The downloader writes tags, cover art
+and synced lyrics itself, so those files are not re-tagged through
 MusicBrainz/LRCLIB. Format mapping: `flac` → 4 (FLAC), `opus`/`m4a`/`mp3` → 3
 (best lossy: AAC 256 / MP3 320; the downloader has no Opus).
 
@@ -168,6 +177,23 @@ fvm dart run tool/import_cli.dart https://music.yandex.ru/album/<id> --token <oa
 fvm dart run tool/watch_cli.dart add https://music.yandex.ru/artist/<id>
 fvm dart run tool/watch_cli.dart check --token <oauth>
 ```
+
+## Headless YouTube import
+
+`import_cli.dart` runs the same pipeline as the GUI without launching Flutter:
+
+```bash
+fvm dart run tool/import_cli.dart 'https://www.youtube.com/playlist?list=…' \
+  --format opus --limit 10 --no-lyrics
+```
+
+Options passed on the command line apply only to that run; saved GUI settings
+are not overwritten unless `--library-root`, `--path-template` or `--token` is
+given. For datacenter IPs where yt-dlp's default YouTube clients hit a bot
+check, the Rust core requests `player_client=visionos,android_vr` when no
+cookies are supplied. Override this with
+`BLISSID_YOUTUBE_PLAYER_CLIENTS=<clients>` (empty disables it); when cookies
+are configured, yt-dlp's own client selection is left untouched.
 
 ## Bliss vectors and phone export
 
@@ -195,8 +221,8 @@ Preferences → Data → Import portable recommendations. Default output path is
 
 ## Automatic subscription checks (systemd user timer)
 
-Follow YouTube channels from the **Subscriptions** screen or the headless
-`watch_cli`:
+Follow YouTube channels (or Yandex Music artists on Linux) from the
+**Subscriptions** screen or the headless `watch_cli`:
 
 ```bash
 fvm dart run tool/watch_cli.dart add https://www.youtube.com/@somechannel
@@ -207,8 +233,10 @@ fvm dart run tool/watch_cli.dart check --dry-run  # show what would be queued
 
 `check` fetches each channel's recent `/videos` listing (last 30 by default,
 configurable with `--limit` on `add`), skips already seen video ids and queues
-new tracks through the same pipeline as a manual import. Sheets/Shorts can be
-ignored with `--min-duration 60` on `add`.
+new tracks through the same pipeline as a manual import. Items that failed to
+download are retried on the next check; successful and intentionally skipped
+items are never re-queued. All items for a subscription accumulate in a single
+playlist. Sheets/Shorts can be ignored with `--min-duration 60` on `add`.
 
 The repository ships user units for a check every 6 hours:
 

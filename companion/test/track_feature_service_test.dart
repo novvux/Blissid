@@ -411,4 +411,47 @@ void main() {
     expect(decodeFeatureVector('[1.0, 2.0]'), isNull);
     expect(decodeFeatureVector('[NaN]'), isNull);
   });
+
+  test('materializes SAF tracks for analysis and removes temporary copies',
+      () async {
+    final repository = SettingsRepository(db);
+    await repository.save(
+      const CompanionSettings(libraryRoot: 'content://tree/music'),
+    );
+    await _insertTrack(
+      db,
+      id: 'saf1',
+      videoId: 'vsaf1',
+      title: 'Saf Song',
+      filePath: 'Album/01 - Song.opus',
+    );
+    final rust = FakeRustCore(analyzeFeatures: _featureA);
+    final materialized = <File>[];
+    final service = TrackFeatureService(
+      db: db,
+      rust: rust,
+      settingsRepository: repository,
+      materializeFile: (path, extension) async {
+        expect(path, 'Album/01 - Song.opus');
+        expect(extension, '.opus');
+        final file = File(
+          '${Directory.systemTemp.path}/blissid-test-${materialized.length}$extension',
+        )..writeAsBytesSync([1, 2, 3]);
+        materialized.add(file);
+        return file;
+      },
+    );
+
+    expect(await service.analyzeTrack('saf1'), isTrue);
+    expect(materialized, hasLength(1));
+    expect(materialized.single.existsSync(), isFalse);
+    expect(rust.analyzedIsOpus, [true]);
+    expect((await service.featureFor('saf1'))!.engineVersion,
+        blissEngineVersion);
+
+    final report = await service.analyzeLibrary(force: true);
+    expect(report.analyzed, 1);
+    expect(materialized, hasLength(2));
+    expect(materialized.last.existsSync(), isFalse);
+  });
 }

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
 
 import '../../src/rust/api.dart' as ffi;
 import '../core/db/app_database.dart';
@@ -20,6 +22,7 @@ import '../platform/saf_library_file_system.dart';
 import '../core/rust/rust_core.dart';
 import '../core/settings/companion_settings.dart';
 import '../core/subscriptions/subscription_service.dart';
+import '../core/subscriptions/subscription_source.dart';
 import '../core/subscriptions/yandex_subscription_source.dart';
 import '../core/subscriptions/youtube_subscription_source.dart';
 import '../core/util/app_log.dart';
@@ -30,6 +33,7 @@ import '../core/youtube/android_download_backend.dart';
 import '../core/youtube/android_tools.dart';
 import '../core/youtube/download_backend.dart';
 import '../core/yandex/routing_download_backend.dart';
+import '../core/yandex/yandex_config.dart';
 import '../core/yandex/yandex_download_backend.dart';
 import '../core/yandex/yandex_music_client.dart';
 import '../core/youtube/download_orchestrator.dart';
@@ -69,9 +73,11 @@ final downloadBackendProvider = Provider<DownloadBackend>((ref) {
   if (Platform.isAndroid) {
     return AndroidYtdlpBackend(tools: ref.watch(androidToolsProvider));
   }
+  final youtube = RustDownloadBackend(ref.watch(rustCoreProvider));
+  if (!yandexMusicSupported) return youtube;
   final settingsRepository = ref.watch(settingsRepositoryProvider);
   return RoutingDownloadBackend(
-    youtube: RustDownloadBackend(ref.watch(rustCoreProvider)),
+    youtube: youtube,
     yandex: YandexDownloadBackend(
       client: ref.watch(yandexMusicClientProvider),
       settingsLoader: settingsRepository.load,
@@ -152,13 +158,61 @@ final libraryWriterProvider = Provider<LibraryWriter>((ref) {
 });
 
 final trackFeatureServiceProvider = Provider<TrackFeatureService>(
-  (ref) => TrackFeatureService(
-    db: ref.watch(databaseProvider),
-    rust: ref.watch(rustCoreProvider),
-    settingsRepository: ref.watch(settingsRepositoryProvider),
-    log: ref.watch(appLogProvider),
-  ),
+  (ref) {
+    final settings = ref.watch(companionSettingsProvider).asData?.value ??
+        const CompanionSettings();
+    final treeUri = settings.libraryRoot;
+    return TrackFeatureService(
+      db: ref.watch(databaseProvider),
+      rust: ref.watch(rustCoreProvider),
+      settingsRepository: ref.watch(settingsRepositoryProvider),
+      log: ref.watch(appLogProvider),
+      materializeFile: Platform.isAndroid && treeUri.startsWith('content://')
+          ? (path, extension) => _materializeSafTrack(
+                treeUri: treeUri,
+                relativePath: path,
+                extension: extension,
+                channel: SafFolderChannel(),
+              )
+          : null,
+    );
+  },
 );
+
+/// Streams a SAF library track into a temporary local file so blissid-core can
+/// analyse Android libraries stored behind a `content://` tree URI.
+Future<File?> _materializeSafTrack({
+  required String treeUri,
+  required String relativePath,
+  required String extension,
+  required SafFolderChannel channel,
+}) async {
+  final sessionId = await channel.openReadSession(treeUri, relativePath);
+  if (sessionId == null) return null;
+  final temp = File(
+    p.join(
+      Directory.systemTemp.path,
+      'blissid-analysis-${const Uuid().v4()}$extension',
+    ),
+  );
+  try {
+    final sink = temp.openWrite();
+    try {
+      while (true) {
+        final chunk = await channel.readChunk(sessionId);
+        if (chunk == null) break;
+        sink.add(chunk);
+      }
+      await sink.close();
+    } on Object {
+      await sink.close();
+      rethrow;
+    }
+    return temp;
+  } finally {
+    await channel.closeReadSession(sessionId);
+  }
+}
 
 final downloadOrchestratorProvider = Provider<DownloadOrchestrator>((ref) {
   final orchestrator = DownloadOrchestrator(
@@ -188,23 +242,26 @@ final importServiceProvider = Provider<ImportService>(
 
 final subscriptionServiceProvider = Provider<SubscriptionService>((ref) {
   final settingsRepository = ref.watch(settingsRepositoryProvider);
-  final yandexClient = ref.watch(yandexMusicClientProvider);
+  final sources = <String, SubscriptionSource>{
+    'youtube': YouTubeSubscriptionSource(
+      backend: ref.watch(downloadBackendProvider),
+    ),
+  };
+  if (yandexMusicSupported) {
+    final yandexClient = ref.watch(yandexMusicClientProvider);
+    sources['yandex'] = YandexSubscriptionSource(
+      client: yandexClient,
+      tokenProvider: () async {
+        final token = (await settingsRepository.load()).yandexToken.trim();
+        return token.isEmpty ? null : token;
+      },
+    );
+  }
   return SubscriptionService(
     db: ref.watch(databaseProvider),
     importService: ref.watch(importServiceProvider),
     settingsRepository: settingsRepository,
-    sources: {
-      'youtube': YouTubeSubscriptionSource(
-        backend: ref.watch(downloadBackendProvider),
-      ),
-      'yandex': YandexSubscriptionSource(
-        client: yandexClient,
-        tokenProvider: () async {
-          final token = (await settingsRepository.load()).yandexToken.trim();
-          return token.isEmpty ? null : token;
-        },
-      ),
-    },
+    sources: sources,
     log: ref.watch(appLogProvider),
   );
 });

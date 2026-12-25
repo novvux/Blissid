@@ -138,8 +138,8 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                 child: TextField(
                   controller: _url,
                   decoration: const InputDecoration(
-                    labelText: 'YouTube channel URL',
-                    hintText: 'https://www.youtube.com/@handle',
+                    labelText: 'YouTube channel or Yandex artist URL',
+                    hintText: 'https://www.youtube.com/@handle (Yandex: Linux)',
                     border: OutlineInputBorder(),
                   ),
                   onSubmitted: (_) => _add(),
@@ -209,8 +209,9 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
               icon: Icons.subscriptions_outlined,
               title: 'No subscriptions yet',
               message:
-                  'Add a YouTube channel URL above. New uploads are pulled '
-                  'into the library on "Check now" or from the systemd timer.',
+                  'Add a YouTube channel URL (or a Yandex artist URL on Linux) '
+                  'above. New uploads are pulled into the library on "Check now" '
+                  'or from the systemd timer.',
             )
           else
             for (final subscription in subscriptions)

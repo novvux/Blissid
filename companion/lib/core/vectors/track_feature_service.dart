@@ -58,6 +58,14 @@ class FeatureAnalysisReport {
   bool get ok => failed == 0;
 }
 
+/// Copies a library track from a non-filesystem root (Android SAF `content://`
+/// tree) into a local temporary file with the same [extension] so the native
+/// engine can decode it. Returns null when the file cannot be read.
+typedef TrackFileMaterializer = Future<File?> Function(
+  String recordedPath,
+  String extension,
+);
+
 /// Computes bliss feature vectors for library tracks with the shared
 /// blissid-core engine and stores them in `track_features`.
 class TrackFeatureService {
@@ -66,6 +74,7 @@ class TrackFeatureService {
     required this.rust,
     required this.settingsRepository,
     this.log,
+    this.materializeFile,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -73,6 +82,7 @@ class TrackFeatureService {
   final RustCore rust;
   final SettingsRepository settingsRepository;
   final AppLog? log;
+  final TrackFileMaterializer? materializeFile;
   final DateTime Function() _clock;
 
   static bool isOpusPath(String path) =>
@@ -117,6 +127,33 @@ class TrackFeatureService {
         );
   }
 
+  /// Resolves a track to a local file the native engine can read. For Android
+  /// SAF libraries (`content://`) the optional [materializeFile] callback
+  /// streams the file to a temporary local copy; callers delete it after use.
+  Future<({String path, bool temporary})?> _readableTrackFile(
+    Track track,
+    String root,
+  ) async {
+    if (root.startsWith('content://')) {
+      final materializer = materializeFile;
+      if (materializer == null) return null;
+      final temp = await materializer(
+        track.filePath,
+        p.extension(track.filePath),
+      );
+      return temp == null ? null : (path: temp.path, temporary: true);
+    }
+    final absolutePath = trackFilePath(root, track.filePath);
+    if (!File(absolutePath).existsSync()) return null;
+    return (path: absolutePath, temporary: false);
+  }
+
+  Future<void> _cleanupTemp(({String path, bool temporary}) readable) async {
+    if (!readable.temporary) return;
+    final file = File(readable.path);
+    if (await file.exists()) await file.delete();
+  }
+
   /// Analyses [trackId] (used by the import pipeline right after a track is
   /// published). Never throws: failures are logged and reported as `false` so
   /// a track stays imported even when analysis cannot run.
@@ -135,10 +172,14 @@ class TrackFeatureService {
       final root = (libraryRoot ?? (await settingsRepository.load()).libraryRoot)
           .trim();
       if (root.isEmpty) return false;
-      final absolutePath = trackFilePath(root, track.filePath);
-      if (!File(absolutePath).existsSync()) return false;
-      await _analyzeAndStore(track, absolutePath);
-      return true;
+      final readable = await _readableTrackFile(track, root);
+      if (readable == null) return false;
+      try {
+        await _analyzeAndStore(track, readable.path);
+        return true;
+      } finally {
+        await _cleanupTemp(readable);
+      }
     } on Object catch (error) {
       await log?.write('Feature analysis failed for track $trackId: $error');
       return false;
@@ -173,17 +214,17 @@ class TrackFeatureService {
       if (!force && _isUpToDate(existing)) {
         skipped++;
       } else {
-        final absolutePath = trackFilePath(root, track.filePath);
-        if (!File(absolutePath).existsSync()) {
+        final readable = await _readableTrackFile(track, root);
+        if (readable == null) {
           outcome = FeatureAnalysisOutcome.missing;
           missing++;
-          error = 'file missing: $absolutePath';
+          error = 'file missing: ${trackFilePath(root, track.filePath)}';
           await log?.write(
             'Feature analysis skipped ${track.videoId}: $error',
           );
         } else {
           try {
-            await _analyzeAndStore(track, absolutePath);
+            await _analyzeAndStore(track, readable.path);
             analyzed++;
             outcome = FeatureAnalysisOutcome.analyzed;
           } on Object catch (caught) {
@@ -194,6 +235,8 @@ class TrackFeatureService {
             await log?.write(
               'Feature analysis failed for ${track.videoId}: $error',
             );
+          } finally {
+            await _cleanupTemp(readable);
           }
         }
       }
