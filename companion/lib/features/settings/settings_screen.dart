@@ -33,6 +33,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _yandexToken = TextEditingController();
   final _yandexDownloader = TextEditingController();
   String _root = '';
+  bool _useDirectoryLayout = false;
   String _format = 'opus';
   int _concurrency = 1;
   bool _lyrics = true;
@@ -226,6 +227,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (_loaded) return;
     _loaded = true;
     _root = settings.libraryRoot;
+    _useDirectoryLayout = settings.useDirectoryLayout;
     _template.text = settings.pathTemplate;
     _quality.text = settings.audioQuality;
     _proxy.text = settings.proxy;
@@ -253,6 +255,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final current = await repository.load();
     final updated = current.copyWith(
       libraryRoot: _root,
+      useDirectoryLayout: _useDirectoryLayout,
       pathTemplate: _template.text.trim().isEmpty
           ? PathTemplate.defaultTemplate
           : _template.text.trim(),
@@ -381,21 +384,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           SectionCard(
-            title: 'Path template',
-            subtitle:
-                '{albumArtist}/{year} - {album}/{track:02} - {title}.{ext}',
-            child: TextField(
-              controller: _template,
-              onChanged: (_) {
-                setState(() {});
-                _markDirty();
-              },
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                errorText: templateError ? 'Unknown template field' : null,
-                helperText:
-                    'Fields: ${PathTemplate.knownFields.join(', ')}',
-              ),
+            title: 'Directory layout',
+            subtitle: _useDirectoryLayout
+                ? 'Subfolders by path template; subscriptions pull full '
+                    'artist/channel discography.'
+                : 'Audio files are dumped directly into the library folder; '
+                    'subscriptions pull recent uploads only.',
+            child: Column(
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Use directory layout & full discography'),
+                  subtitle: const Text(
+                    'Off: flat audio files. On: path template + full discography.',
+                  ),
+                  value: _useDirectoryLayout,
+                  onChanged: (value) {
+                    setState(() => _useDirectoryLayout = value);
+                    _markDirty();
+                  },
+                ),
+                TextField(
+                  controller: _template,
+                  enabled: _useDirectoryLayout,
+                  onChanged: (_) {
+                    setState(() {});
+                    _markDirty();
+                  },
+                  decoration: InputDecoration(
+                    border: const OutlineInputBorder(),
+                    errorText: _useDirectoryLayout && templateError
+                        ? 'Unknown template field'
+                        : null,
+                    helperText:
+                        'Fields: ${PathTemplate.knownFields.join(', ')}',
+                  ),
+                ),
+              ],
             ),
           ),
           SectionCard(

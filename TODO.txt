@@ -13,6 +13,8 @@ Transition to line with synced lyrics
 Add togglable to stop collectiong user data
 First time screen because people doesn't want to open settings
 Better icons for special playlists
+Move buttons around so people can understand they exist (in tracks menu)
+Add transcribing with Whisper
 
 *Maybe* Add support for skins
 *Maybe* A button to stop special playlist from updating
