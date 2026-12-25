@@ -139,39 +139,79 @@ class DownloadOrchestrator {
           optionsJson: Value(options),
         ),
       );
-      final rangeStart = plan.rangeStart ?? 1;
-      final rangeEnd = plan.rangeEnd;
-      for (var index = 0; index < preview.entries.length; index++) {
-        final position = index + 1;
-        if (position < rangeStart) continue;
-        if (rangeEnd != null && position > rangeEnd) continue;
-        final entry = preview.entries[index];
-        final failure = _availabilityState(entry.availability);
-        await db.into(db.playlistEntries).insert(
-          PlaylistEntriesCompanion.insert(
-            id: _uuid.v4(),
-            playlistId: playlistId,
-            videoId: entry.videoId,
-            position: position,
-            rawTitle: entry.title,
-            rawUploader: Value(entry.uploader),
-            durationSec: Value(entry.durationSec),
-            state: Value(
-              (failure ?? EntryState.queued).wireName,
-            ),
-            errorCode: Value(failure?.wireName),
-            errorMessage: Value(
-              failure == null
-                  ? null
-                  : 'Not available on YouTube (${entry.availability})',
-            ),
-            updatedAt: now,
-          ),
-        );
-      }
+      await _insertEntries(playlistId, preview, plan, now, startPosition: 1);
     });
     await log.write('Created playlist "$playlistId" with ${preview.entries.length} entries');
     return playlistId;
+  }
+
+  /// Appends new entries to an existing playlist (used by subscription checks
+  /// so repeated checks accumulate items in one playlist instead of creating a
+  /// new playlist on every run).
+  Future<void> appendEntries({
+    required String playlistId,
+    required PlaylistPreview preview,
+    required ImportPlanOptions plan,
+  }) async {
+    final playlist = await _playlist(playlistId);
+    if (playlist == null) {
+      throw StateError('Playlist $playlistId does not exist');
+    }
+    final maxExpr = db.playlistEntries.position.max();
+    final maxQuery = db.selectOnly(db.playlistEntries)..addColumns([maxExpr]);
+    final maxPosition = await maxQuery.getSingle();
+    final nextPosition = maxPosition.read(maxExpr) ?? 0;
+    final now = DateTime.now();
+    await db.transaction(() async {
+      await _insertEntries(
+        playlistId,
+        preview,
+        plan,
+        now,
+        startPosition: nextPosition + 1,
+      );
+    });
+    await log.write('Appended ${preview.entries.length} entries to playlist "$playlistId"');
+  }
+
+  Future<void> _insertEntries(
+    String playlistId,
+    PlaylistPreview preview,
+    ImportPlanOptions plan,
+    DateTime now, {
+    required int startPosition,
+  }) async {
+    final rangeStart = plan.rangeStart ?? 1;
+    final rangeEnd = plan.rangeEnd;
+    for (var index = 0; index < preview.entries.length; index++) {
+      final relativePosition = index + 1;
+      if (relativePosition < rangeStart) continue;
+      if (rangeEnd != null && relativePosition > rangeEnd) continue;
+      final position = startPosition + index;
+      final entry = preview.entries[index];
+      final failure = _availabilityState(entry.availability);
+      await db.into(db.playlistEntries).insert(
+        PlaylistEntriesCompanion.insert(
+          id: _uuid.v4(),
+          playlistId: playlistId,
+          videoId: entry.videoId,
+          position: position,
+          rawTitle: entry.title,
+          rawUploader: Value(entry.uploader),
+          durationSec: Value(entry.durationSec),
+          state: Value(
+            (failure ?? EntryState.queued).wireName,
+          ),
+          errorCode: Value(failure?.wireName),
+          errorMessage: Value(
+            failure == null
+                ? null
+                : 'Not available on YouTube (${entry.availability})',
+          ),
+          updatedAt: now,
+        ),
+      );
+    }
   }
 
   static EntryState? _availabilityState(String availability) {

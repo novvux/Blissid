@@ -7,8 +7,8 @@ import '../util/http_client.dart';
 const yandexBrowserUserAgent =
     'Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0';
 
-/// Desktop client id the bundled downloader sends; including it keeps the
-/// API behaviour consistent with the tool.
+/// Desktop client id the external `yandex_music_downloader` sends; including
+/// it keeps the API behaviour consistent with the tool.
 const yandexMusicClientHeader = 'YandexMusicDesktopAppWindows/5.23.2';
 
 const defaultYandexApiBaseUrl = 'https://api.music.yandex.net';

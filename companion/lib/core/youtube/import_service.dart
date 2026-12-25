@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:drift/drift.dart';
 
+import '../yandex/yandex_config.dart';
 import '../yandex/yandex_music_url.dart';
 
 import '../db/app_database.dart';
@@ -37,6 +38,12 @@ class ImportService {
   }) async {
     final youtubeUrl = normalizePlaylistUrl(input);
     final yandexRef = parseYandexMusicUrl(input);
+    if (yandexRef != null && !yandexMusicSupported) {
+      throw const FormatException(
+        'Yandex Music import requires the Linux desktop companion and the '
+        'external yandex_music_downloader binary.',
+      );
+    }
     if (youtubeUrl == null && yandexRef == null) {
       throw const FormatException(
         'Paste a YouTube playlist URL (it must contain a list= parameter) or '
@@ -84,6 +91,18 @@ class ImportService {
         .get();
     return rows.isEmpty ? null : rows.first.id;
   }
+
+  /// Appends [preview]'s entries to an existing playlist row.
+  Future<void> appendEntries({
+    required String playlistId,
+    required PlaylistPreview preview,
+    required ImportPlanOptions plan,
+  }) =>
+      orchestrator.appendEntries(
+        playlistId: playlistId,
+        preview: preview,
+        plan: plan,
+      );
 
   Future<void> run(String playlistId) => orchestrator.run(playlistId);
 

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/providers.dart';
 import '../../core/library/path_template.dart';
 import '../../core/settings/companion_settings.dart';
+import '../../core/yandex/yandex_config.dart';
 import '../../core/youtube/android_tools.dart';
 import '../sync/sync_provider.dart';
 import '../common/widgets.dart';
@@ -530,37 +531,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
-          SectionCard(
-            title: 'Yandex Music',
-            subtitle:
-                'Token stays in the local database and is never printed. '
-                'Used for Yandex Music links and artist subscriptions.',
-            child: Column(
-              children: [
-                TextField(
-                  controller: _yandexToken,
-                  obscureText: true,
-                  onChanged: (_) => _markDirty(),
-                  decoration: const InputDecoration(
-                    labelText: 'Yandex Music OAuth token',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+          if (yandexMusicSupported)
+            SectionCard(
+              title: 'Yandex Music',
+              subtitle:
+                  'Requires the external yandex_music_downloader binary on '
+                  'Linux. Token stays in the local database and is never printed. '
+                  'Used for Yandex Music links and artist subscriptions.',
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _yandexToken,
+                    obscureText: true,
+                    onChanged: (_) => _markDirty(),
+                    decoration: const InputDecoration(
+                      labelText: 'Yandex Music OAuth token',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _yandexDownloader,
-                  onChanged: (_) => _markDirty(),
-                  decoration: const InputDecoration(
-                    labelText: 'yandex_music_downloader path (optional)',
-                    hintText: 'empty = PATH or ~/.local/bin',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _yandexDownloader,
+                    onChanged: (_) => _markDirty(),
+                    decoration: const InputDecoration(
+                      labelText: 'yandex_music_downloader path (optional)',
+                      hintText: 'empty = PATH or ~/.local/bin',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           if (Platform.isAndroid)
             SectionCard(
               title: 'Optional engines',

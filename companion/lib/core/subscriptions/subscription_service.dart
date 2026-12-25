@@ -449,7 +449,16 @@ class SubscriptionService {
     );
 
     final knownRows = await items(subscription.id);
-    final knownKeys = {for (final row in knownRows) row.itemKey};
+    // Failed items are deliberately not treated as known so transient errors
+    // (network hiccups, bot checks, temporary 451) are retried on later checks.
+    final knownKeys = {
+      for (final row in knownRows)
+        if (row.state != 'failed') row.itemKey,
+    };
+    final failedByKey = {
+      for (final row in knownRows)
+        if (row.state == 'failed') row.itemKey: row,
+    };
     final seenInFetch = <String>{};
     var known = 0;
     var skipped = 0;
@@ -501,23 +510,35 @@ class SubscriptionService {
     }
 
     for (final entry in skippedTracks) {
-      await db
-          .into(db.subscriptionItems)
-          .insert(
-            SubscriptionItemsCompanion.insert(
-              id: _newId(),
-              subscriptionId: subscription.id,
-              itemKey: entry.track.itemKey,
-              title: entry.track.title,
-              artist: Value(entry.track.artist),
-              durationSec: Value(entry.track.durationSec),
-              url: Value(entry.track.url),
-              state: const Value('skipped'),
-              error: Value(entry.reason),
-              firstSeenAt: now,
-            ),
-            mode: InsertMode.insertOrIgnore,
-          );
+      final existingFailed = failedByKey[entry.track.itemKey];
+      if (existingFailed != null) {
+        await (db.update(db.subscriptionItems)
+              ..where((t) => t.id.equals(existingFailed.id)))
+            .write(
+          SubscriptionItemsCompanion(
+            state: const Value('skipped'),
+            error: Value(entry.reason),
+          ),
+        );
+      } else {
+        await db
+            .into(db.subscriptionItems)
+            .insert(
+              SubscriptionItemsCompanion.insert(
+                id: _newId(),
+                subscriptionId: subscription.id,
+                itemKey: entry.track.itemKey,
+                title: entry.track.title,
+                artist: Value(entry.track.artist),
+                durationSec: Value(entry.track.durationSec),
+                url: Value(entry.track.url),
+                state: const Value('skipped'),
+                error: Value(entry.reason),
+                firstSeenAt: now,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
       emit(
         SubscriptionEventType.skipped,
         itemKey: entry.track.itemKey,
@@ -545,58 +566,150 @@ class SubscriptionService {
       );
     }
 
-    final batchKey = 'sub-${subscription.id}-${now.millisecondsSinceEpoch}';
-    final stamp = now.toIso8601String().substring(0, 19).replaceFirst('T', ' ');
-    final preview = PlaylistPreview(
-      id: batchKey,
-      title: 'Subscriptions: $displayName ($stamp)',
-      uploader: displayName,
-      webpageUrl: subscription.ref,
-      entries: [
-        for (final track in selected)
-          PlaylistEntryPreview(
-            videoId: track.itemKey,
-            title: track.title,
-            uploader: track.artist,
-            durationSec: track.durationSec,
-            url: track.url,
-            thumbnail: track.thumbnail,
-            availability: track.availability,
-          ),
-      ],
-      reportedCount: selected.length,
+    // One persistent playlist per subscription keeps repeated checks from
+    // creating a new playlist (and UI clutter) on every timer tick. The
+    // synthetic URL is a stable key for ImportService.findExisting.
+    final syntheticUrl = 'blissid-subscription://${subscription.id}';
+    PlaylistPreview buildPreview(List<SourceTrack> tracks) => PlaylistPreview(
+          id: 'sub-${subscription.id}',
+          title: 'Subscriptions: $displayName',
+          uploader: displayName,
+          webpageUrl: syntheticUrl,
+          entries: [
+            for (final track in tracks)
+              PlaylistEntryPreview(
+                videoId: track.itemKey,
+                title: track.title,
+                uploader: track.artist,
+                durationSec: track.durationSec,
+                url: track.url,
+                thumbnail: track.thumbnail,
+                availability: track.availability,
+              ),
+          ],
+          reportedCount: tracks.length,
+        );
+    ImportPlanOptions buildPlan(int count) => ImportPlanOptions(
+          settings: settings,
+          rangeStart: 1,
+          rangeEnd: count,
+          lyricsEnabled: settings.lyricsEnabled,
+          treatAsAlbum: false,
+          preserveTags: subscription.source == 'yandex',
+        );
+
+    final existingPlaylistId = await importer.findExisting(
+      buildPreview(const []),
     );
-    final plan = ImportPlanOptions(
-      settings: settings,
-      rangeStart: 1,
-      rangeEnd: selected.length,
-      lyricsEnabled: settings.lyricsEnabled,
-      treatAsAlbum: false,
-      preserveTags: subscription.source == 'yandex',
-    );
-    final playlistId = await importer.start(preview: preview, plan: plan);
-    final entries = await importer.entries(playlistId);
-    final entryByKey = {for (final entry in entries) entry.videoId: entry};
+    // Legacy subscriptions may still point at per-check playlists; reuse that
+    // playlist when no persistent subscription playlist exists yet.
+    String? legacyPlaylistId;
+    for (final failed in failedByKey.values) {
+      if (failed.playlistId != null) {
+        legacyPlaylistId = failed.playlistId;
+        break;
+      }
+    }
+    String? playlistId = existingPlaylistId ?? legacyPlaylistId;
+
+    // Failed items reuse their existing playlist entry (re-queued instead of
+    // duplicated, since (playlist_id, video_id) is unique); genuinely new
+    // items are appended to the subscription's playlist.
+    final retryById = <String, SubscriptionItem>{};
+    final newTracks = <SourceTrack>[];
+    for (final track in selected) {
+      final failed = failedByKey[track.itemKey];
+      if (failed != null &&
+          failed.entryId != null &&
+          (playlistId == null || failed.playlistId == null || failed.playlistId == playlistId)) {
+        retryById[failed.entryId!] = failed;
+      } else {
+        newTracks.add(track);
+      }
+    }
+    if (playlistId != null && retryById.isNotEmpty) {
+      playlistId = retryById.values.first.playlistId ?? playlistId;
+    }
+
+    if (newTracks.isNotEmpty) {
+      final preview = buildPreview(newTracks);
+      final plan = buildPlan(newTracks.length);
+      if (playlistId != null) {
+        await importer.appendEntries(
+          playlistId: playlistId,
+          preview: preview,
+          plan: plan,
+        );
+      } else {
+        playlistId = await importer.start(preview: preview, plan: plan);
+      }
+    }
+    if (playlistId == null) {
+      throw StateError(
+        'Could not resolve a playlist for subscription ${subscription.id}',
+      );
+    }
+    for (final retry in retryById.entries) {
+      final entryId = retry.key;
+      final failed = retry.value;
+      await (db.update(db.playlistEntries)
+            ..where((t) => t.id.equals(entryId)))
+          .write(
+        PlaylistEntriesCompanion(
+          state: const Value('queued'),
+          errorCode: const Value(null),
+          errorMessage: const Value(null),
+          updatedAt: Value(now),
+        ),
+      );
+      await (db.update(db.subscriptionItems)
+            ..where((t) => t.id.equals(failed.id)))
+          .write(
+        SubscriptionItemsCompanion(
+          state: const Value('queued'),
+          error: const Value(null),
+          playlistId: Value(playlistId),
+        ),
+      );
+    }
+    final entryByKey = <String, PlaylistEntry>{
+      for (final entry in await importer.entries(playlistId))
+        entry.videoId: entry,
+    };
     for (final track in selected) {
       final entry = entryByKey[track.itemKey];
-      await db
-          .into(db.subscriptionItems)
-          .insert(
-            SubscriptionItemsCompanion.insert(
-              id: _newId(),
-              subscriptionId: subscription.id,
-              itemKey: track.itemKey,
-              title: track.title,
-              artist: Value(track.artist),
-              durationSec: Value(track.durationSec),
-              url: Value(track.url),
-              state: const Value('queued'),
-              entryId: Value(entry?.id),
-              playlistId: Value(playlistId),
-              firstSeenAt: now,
-            ),
-            mode: InsertMode.insertOrIgnore,
-          );
+      final existingFailed = failedByKey[track.itemKey];
+      if (existingFailed == null) {
+        await db
+            .into(db.subscriptionItems)
+            .insert(
+              SubscriptionItemsCompanion.insert(
+                id: _newId(),
+                subscriptionId: subscription.id,
+                itemKey: track.itemKey,
+                title: track.title,
+                artist: Value(track.artist),
+                durationSec: Value(track.durationSec),
+                url: Value(track.url),
+                state: const Value('queued'),
+                entryId: Value(entry?.id),
+                playlistId: Value(playlistId),
+                firstSeenAt: now,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      } else if (!retryById.containsKey(existingFailed.entryId)) {
+        await (db.update(db.subscriptionItems)
+              ..where((t) => t.id.equals(existingFailed.id)))
+            .write(
+          SubscriptionItemsCompanion(
+            state: const Value('queued'),
+            error: const Value(null),
+            entryId: Value(entry?.id),
+            playlistId: Value(playlistId),
+          ),
+        );
+      }
       emit(
         SubscriptionEventType.queued,
         itemKey: track.itemKey,
@@ -606,7 +719,8 @@ class SubscriptionService {
     }
 
     final entryFractions = <String, double>{
-      for (final entry in entries) entry.id: 0.0,
+      for (final track in selected)
+        if (entryByKey[track.itemKey] case final entry?) entry.id: 0.0,
     };
     var lastEmitted = -1.0;
     void emitProgress() {

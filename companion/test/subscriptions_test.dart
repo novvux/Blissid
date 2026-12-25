@@ -212,7 +212,38 @@ void main() {
     final items = await service.items(sub.id);
     expect(items, hasLength(5));
     expect(items.every((i) => i.state == 'done'), isTrue);
-    expect(await db.select(db.playlists).get(), hasLength(2));
+    expect(await db.select(db.playlists).get(), hasLength(1));
+    final entries = await db.select(db.playlistEntries).get();
+    expect(entries, hasLength(5));
+    expect(entries.map((e) => e.position), [1, 2, 3, 4, 5]);
+  });
+
+  test('retries failed items on the next check without duplicating rows',
+      () async {
+    source.tracks = [_track('t1'), _track('t2')];
+    backend.failVideoIds.add('t1');
+    final sub = await service.add('fake:channel', name: 'Retry');
+
+    final first = await service.check(sub);
+    expect(first.enqueued, 2);
+    expect(first.done, 1);
+    expect(first.failed, 1);
+    final firstItems = await service.items(sub.id);
+    expect(firstItems.singleWhere((i) => i.itemKey == 't1').state, 'failed');
+    expect(firstItems.singleWhere((i) => i.itemKey == 't2').state, 'done');
+
+    backend.failVideoIds.clear();
+    final second = await service.check(sub);
+    expect(second.known, 1);
+    expect(second.enqueued, 1);
+    expect(second.done, 1);
+    expect(second.failed, 0);
+    expect(backend.downloads, 3);
+    final secondItems = await service.items(sub.id);
+    expect(secondItems, hasLength(2));
+    expect(secondItems.every((i) => i.state == 'done'), isTrue);
+    expect(await db.select(db.playlists).get(), hasLength(1));
+    expect(await db.select(db.tracks).get(), hasLength(2));
   });
 
   test('disabled subscription is not fetched or queued', () async {
