@@ -11,6 +11,7 @@ import '../../app/providers.dart';
 import '../../core/settings/companion_settings.dart';
 import '../../core/youtube/download_orchestrator.dart';
 import '../../core/youtube/playlist_models.dart';
+import '../../core/yandex/yandex_music_url.dart';
 import '../../core/youtube/youtube_url.dart';
 import '../common/widgets.dart';
 
@@ -59,11 +60,13 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
       _cookies.text.trim().isEmpty ? _settings.cookiesFile : _cookies.text.trim();
 
   Future<void> _resolve() async {
-    final url = normalizePlaylistUrl(_url.text);
-    if (url == null) {
+    final youtubeUrl = normalizePlaylistUrl(_url.text);
+    final yandexRef = parseYandexMusicUrl(_url.text);
+    if (youtubeUrl == null && yandexRef == null) {
       setState(() {
         _error =
-            'Paste a YouTube playlist URL (it must contain a list= parameter).';
+            'Paste a YouTube playlist URL (list=…) or a Yandex Music '
+            'album/track/artist/playlist URL.';
         _preview = null;
       });
       return;
@@ -75,9 +78,9 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
     try {
       final settings = _settings;
       final preview = await ref
-          .read(downloadBackendProvider)
+          .read(importServiceProvider)
           .resolve(
-            url,
+            _url.text,
             playlistEnd: _range(_rangeEnd) ?? settings.playlistEnd,
             cookiesFile: _cookiesPath.isEmpty ? null : _cookiesPath,
             proxy: settings.proxy.isEmpty ? null : settings.proxy,
@@ -176,13 +179,12 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
         rangeEnd: _range(_rangeEnd),
         lyricsEnabled: _lyrics,
         treatAsAlbum: _album,
+        preserveTags:
+            parseYandexMusicUrl(preview.webpageUrl ?? '') != null,
       );
-      final orchestrator = ref.read(downloadOrchestratorProvider);
-      final playlistId = await orchestrator.createPlaylist(
-        preview: preview,
-        plan: plan,
-      );
-      unawaited(orchestrator.run(playlistId));
+      final imports = ref.read(importServiceProvider);
+      final playlistId = await imports.start(preview: preview, plan: plan);
+      unawaited(imports.run(playlistId));
       if (mounted) context.go('/queue?playlistId=$playlistId');
     } on Object catch (error) {
       if (mounted) {
@@ -210,7 +212,7 @@ class _ImportScreenState extends ConsumerState<ImportScreen> {
                   TextField(
                     controller: _url,
                     decoration: InputDecoration(
-                      labelText: 'YouTube playlist URL',
+                      labelText: 'YouTube playlist or Yandex Music URL',
                       hintText: 'https://music.youtube.com/playlist?list=…',
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(

@@ -92,6 +92,14 @@ Future<TranscodeResultDto> transcodeAudio({
 Future<ToolVersionsDto> externalToolVersions() =>
     RustLib.instance.api.crateApiExternalToolVersions();
 
+/// Decodes an audio file and returns its Blissid feature vector (23 floats).
+/// `is_opus` selects the built-in Opus path on Android; on desktop the
+/// wrapper transparently decodes Opus through ffmpeg first.
+Future<Float32List> analyzeAudioFile({
+  required String path,
+  required bool isOpus,
+}) => RustLib.instance.api.crateApiAnalyzeAudioFile(path: path, isOpus: isOpus);
+
 class DownloadOutcomeDto {
   final String outputPath;
   final String? infoJsonPath;

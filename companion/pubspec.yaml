@@ -46,6 +46,7 @@ dependencies:
   file_selector: ^1.1.0
   uuid: ^4.7.0
   http: ^1.7.0
+  image: ^4.14.0
   flutter_rust_bridge: 2.13.0
   blissid_companion_core:
     path: rust_builder

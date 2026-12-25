@@ -6,6 +6,7 @@ import '../features/import/import_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/queue/queue_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/subscriptions/subscriptions_screen.dart';
 import '../features/sync/sync_screen.dart';
 import '../features/track/track_screen.dart';
 import 'shell.dart';
@@ -20,6 +21,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(path: '/import', builder: (c, s) => const ImportScreen()),
           GoRoute(path: '/queue', builder: (c, s) => const QueueScreen()),
+          GoRoute(
+            path: '/subscriptions',
+            builder: (c, s) => const SubscriptionsScreen(),
+          ),
           GoRoute(
             path: '/library',
             builder: (c, s) => const LibraryScreen(),

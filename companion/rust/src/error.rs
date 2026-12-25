@@ -13,6 +13,8 @@ pub enum CoreError {
     InvalidArgument(String),
     #[error("external tool failed: {0}")]
     Tool(String),
+    #[error("analysis error: {0}")]
+    Analysis(String),
 }
 
 impl CoreError {

@@ -1,0 +1,33 @@
+{
+  "result": {
+    "id": "3001",
+    "title": "Fixture Song One",
+    "artists": [
+      {
+        "id": 1001,
+        "name": "Fixture Artist"
+      }
+    ],
+    "duration_ms": 180000,
+    "available": true,
+    "track_position": {
+      "index": 1
+    },
+    "cover_uri": "avatars.yandex.net/get-music-content/1/2/%%",
+    "albums": [
+      {
+        "id": 2001,
+        "title": "Fixture Album",
+        "artists": [
+          {
+            "id": 1001,
+            "name": "Fixture Artist"
+          }
+        ],
+        "original_release_year": 2024,
+        "genre": "Pop",
+        "cover_uri": "avatars.yandex.net/get-music-content/1/2/%%"
+      }
+    ]
+  }
+}

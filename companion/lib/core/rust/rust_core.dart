@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:typed_data';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_io.dart'
+    show ExternalLibrary;
+
 import '../../src/rust/api.dart' as ffi;
 import '../../src/rust/frb_generated.dart';
 
 /// Domain-facing wrapper over the generated flutter_rust_bridge API. UI and
 /// services depend on this interface so tests can substitute a fake.
 abstract class RustCore {
-  Future<void> initialize();
+  /// Opens the native bridge. A headless Dart CLI can pass [libraryPath] to
+  /// load `libblissid_companion_core.so` from an explicit location instead of
+  /// relying on the Flutter desktop loader.
+  Future<void> initialize({String? libraryPath});
 
   bool get isAvailable;
 
@@ -45,6 +53,13 @@ abstract class RustCore {
   Future<String> sha256File(String path);
 
   Future<ffi.ToolVersionsDto> toolVersions();
+
+  /// Bliss feature vector (23 floats) produced by the shared blissid-core
+  /// engine. `isOpus` selects the Opus decoder path.
+  Future<Float32List> analyzeAudioFile({
+    required String path,
+    required bool isOpus,
+  });
 }
 
 class FrbRustCore implements RustCore {
@@ -55,11 +70,15 @@ class FrbRustCore implements RustCore {
   bool get isAvailable => _available;
 
   @override
-  Future<void> initialize() async {
+  Future<void> initialize({String? libraryPath}) async {
     if (_initialized) return;
     _initialized = true;
     try {
-      await RustLib.init();
+      await RustLib.init(
+        externalLibrary: libraryPath == null
+            ? null
+            : ExternalLibrary.open(libraryPath),
+      );
       _available = true;
     } on Object {
       _available = false;
@@ -162,5 +181,14 @@ class FrbRustCore implements RustCore {
   Future<ffi.ToolVersionsDto> toolVersions() {
     _require();
     return ffi.externalToolVersions();
+  }
+
+  @override
+  Future<Float32List> analyzeAudioFile({
+    required String path,
+    required bool isOpus,
+  }) {
+    _require();
+    return ffi.analyzeAudioFile(path: path, isOpus: isOpus);
   }
 }

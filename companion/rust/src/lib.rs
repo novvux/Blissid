@@ -5,6 +5,7 @@
 //! external tools (yt-dlp, ffprobe, ffmpeg), writing audio tags, and hashing
 //! files. Filesystem policy, matching heuristics and UI state live in Dart.
 
+pub mod analysis;
 pub mod error;
 pub mod hashing;
 pub mod media;

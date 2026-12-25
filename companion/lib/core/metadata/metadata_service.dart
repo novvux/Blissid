@@ -14,6 +14,8 @@ class RawTrackInfo {
     this.uploader,
     this.artist,
     this.album,
+    this.albumArtist,
+    this.genre,
     this.thumbnail,
     this.durationMs,
     this.year,
@@ -27,6 +29,8 @@ class RawTrackInfo {
   final String? uploader;
   final String? artist;
   final String? album;
+  final String? albumArtist;
+  final String? genre;
   final String? thumbnail;
   final int? durationMs;
   final int? year;
@@ -55,6 +59,8 @@ class RawTrackInfo {
       uploader: text('uploader') ?? text('channel'),
       artist: text('artist') ?? text('creator'),
       album: text('album'),
+      albumArtist: text('album_artist'),
+      genre: text('genre'),
       thumbnail: text('thumbnail'),
       durationMs: seconds == null
           ? fallbackDurationMs
