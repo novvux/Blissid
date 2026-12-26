@@ -827,7 +827,8 @@ class DownloadOrchestrator {
       artists: [artistLine],
       album: raw.album ?? 'Unknown Album',
       albumArtist: albumArtist,
-      trackNo: raw.trackNo ?? entry.position,
+      // Playlist position is upload order, not an album track number.
+      trackNo: raw.trackNo,
       discNo: 1,
       year: raw.year,
       genre: raw.genre,

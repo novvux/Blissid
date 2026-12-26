@@ -36,6 +36,9 @@ class RawTrackInfo {
   final int? year;
   final int? trackNo;
   final String? description;
+
+  /// Position in the source listing; informational only and never used as a
+  /// track number.
   final int position;
 
   static RawTrackInfo fromInfoJson(
@@ -195,7 +198,10 @@ class MetadataService {
       artists: _splitArtists(artist),
       album: album,
       albumArtist: albumArtist,
-      trackNo: info.trackNo ?? (info.position + 1),
+      // Never infer a track number from the playlist position: YouTube
+      // channels and full-discography checks list uploads chronologically,
+      // not in album order. Only use an explicit number from the source.
+      trackNo: info.trackNo,
       discNo: 1,
       year: year,
       isrc: match?.isrc,
