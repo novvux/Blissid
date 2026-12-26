@@ -429,6 +429,7 @@ class SubscriptionService {
             ? null
             : settings.cookiesFile,
         proxy: settings.proxy.isEmpty ? null : settings.proxy,
+        fullDiscography: settings.useDirectoryLayout,
       );
     } on Object catch (error) {
       final message = error.toString();
@@ -479,7 +480,9 @@ class SubscriptionService {
       candidates.add(track);
     }
     final limitNew = maxNew == null
-        ? defaultSubscriptionMaxNew
+        ? (settings.useDirectoryLayout
+            ? candidates.length
+            : defaultSubscriptionMaxNew)
         : (maxNew < 0 ? 0 : maxNew);
     final selected = candidates.take(limitNew).toList();
 

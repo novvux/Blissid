@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import 'library_file_system.dart';
 import 'path_template.dart';
 import 'sanitizer.dart';
@@ -94,7 +96,8 @@ class LibraryWriter {
     // also covers formats/containers where embedded pictures are not read.
     String? publishedCover;
     if (coverPath != null && await File(coverPath).exists()) {
-      publishedCover = '$stem.jpg';
+      final coverExt = p.extension(coverPath).replaceFirst('.', '').toLowerCase();
+      publishedCover = '$stem.${coverExt.isEmpty ? 'jpg' : coverExt}';
       await fs.importFile(coverPath, publishedCover);
     }
     String? lyricsPath;

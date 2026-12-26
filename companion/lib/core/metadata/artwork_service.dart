@@ -21,14 +21,33 @@ class ArtworkService {
     required String workDir,
     String? releaseMbid,
     String? youtubeThumbnail,
+    String? localThumbnailPath,
   }) async {
+    final dir = Directory(workDir);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+
+    // yt-dlp already downloads and converts the YouTube thumbnail into
+    // workDir. Reuse it instead of making a second HTTP request that may be
+    // rate-limited or blocked from datacenter IPs.
+    if (localThumbnailPath != null && localThumbnailPath.isNotEmpty) {
+      try {
+        final local = File(localThumbnailPath);
+        if (await local.exists()) {
+          final cover = normalizer.normalize(await local.readAsBytes());
+          final file = File('${dir.path}/cover.${cover.extension}');
+          await file.writeAsBytes(cover.bytes, flush: true);
+          return file.path;
+        }
+      } on Object {
+        // Fall through to the remote sources.
+      }
+    }
+
     final sources = <Uri>[
       if (releaseMbid != null) MusicBrainzClient.coverArtUri(releaseMbid),
       if (youtubeThumbnail != null && youtubeThumbnail.isNotEmpty)
         Uri.parse(youtubeThumbnail),
     ];
-    final dir = Directory(workDir);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
     for (final uri in sources) {
       try {
         final bytes = await http.getBytes(
@@ -40,7 +59,8 @@ class ArtworkService {
         final file = File('${dir.path}/cover.${cover.extension}');
         await file.writeAsBytes(cover.bytes, flush: true);
         return file.path;
-      } on NetworkException {
+      } on Object {
+        // A failed or undecodable source must not fail the whole import.
         continue;
       }
     }

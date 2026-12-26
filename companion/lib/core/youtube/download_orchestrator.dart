@@ -407,10 +407,11 @@ class DownloadOrchestrator {
       final workDir = _workDir(entryId);
       Directory(workDir).createSync(recursive: true);
 
+      DownloadedEntry? downloaded;
       if (state.stage! < EntryState.downloading.stage!) {
         await _transition(entryId, EntryState.downloading, progress: 0);
         try {
-          await _downloadWithProgress(entry, options, workDir);
+          downloaded = await _downloadWithProgress(entry, options, workDir);
           if (_cancelFlags[entryId] == true) {
             throw const DownloadCancelled();
           }
@@ -529,6 +530,8 @@ class DownloadOrchestrator {
       // Metadata.
       RawTrackInfo? raw;
       EnrichmentResult? enrichment;
+      final localThumbnail =
+          downloaded?.thumbnailPath ?? await _findLocalThumbnail(workDir, entry.videoId);
       if (state.stage! < EntryState.tagged.stage!) {
         try {
           final infoJson = await _readInfoJson(workDir);
@@ -551,6 +554,7 @@ class DownloadOrchestrator {
               info: raw,
               workDir: workDir,
               treatAsAlbum: options.treatAsAlbum,
+              localThumbnailPath: localThumbnail,
               playlistTitle: playlist.title,
               playlistUploader: playlist.channel,
               existing: existing == null ? null : _toMetadata(existing),
@@ -587,7 +591,13 @@ class DownloadOrchestrator {
       if (options.preserveTags) {
         enrichment ??= await _preserveEnrichment(entry, workDir, audioPath);
       } else if (state.stage! < EntryState.done.stage!) {
-        enrichment ??= await _reenrich(entry, playlist, options, workDir);
+        enrichment ??= await _reenrich(
+          entry,
+          playlist,
+          options,
+          workDir,
+          localThumbnailPath: localThumbnail,
+        );
         lyricsMatch = await _maybeFetchLyrics(enrichment.metadata, options);
       }
       final enriched = enrichment!;
@@ -656,6 +666,7 @@ class DownloadOrchestrator {
         track: enriched.metadata,
         localAudioPath: audioPath,
         extension: extension,
+        coverPath: enriched.metadata.artworkPath,
         lrcText: lrcText,
         infoJsonText: infoText,
       );
@@ -682,7 +693,7 @@ class DownloadOrchestrator {
             genre: Value(enriched.metadata.genre),
             isrc: Value(enriched.metadata.isrc),
             mbid: Value(enriched.metadata.mbid),
-            artworkPath: Value(enriched.metadata.artworkPath),
+            artworkPath: Value(published.coverPath ?? enriched.metadata.artworkPath),
             durationMs: Value(enriched.metadata.durationMs),
             metadataSourceJson: Value(
               jsonEncode(enriched.metadata.metadataSource),
@@ -820,8 +831,9 @@ class DownloadOrchestrator {
     PlaylistEntry entry,
     Playlist playlist,
     _Options options,
-    String workDir,
-  ) async {
+    String workDir, {
+    String? localThumbnailPath,
+  }) async {
     final infoJson = await _readInfoJson(workDir);
     final raw = RawTrackInfo.fromInfoJson(
       infoJson,
@@ -837,6 +849,7 @@ class DownloadOrchestrator {
       info: raw,
       workDir: workDir,
       treatAsAlbum: options.treatAsAlbum,
+      localThumbnailPath: localThumbnailPath,
       playlistTitle: playlist.title,
       playlistUploader: playlist.channel,
       existing: existing == null ? null : _toMetadata(existing),
@@ -862,7 +875,7 @@ class DownloadOrchestrator {
     return LyricsMatchHolder(lookup.match, lookup.error);
   }
 
-  Future<void> _downloadWithProgress(
+  Future<DownloadedEntry> _downloadWithProgress(
     PlaylistEntry entry,
     _Options options,
     String workDir,
@@ -911,7 +924,7 @@ class DownloadOrchestrator {
 
     poll();
     try {
-      await backend.download(
+      return await backend.download(
         PlaylistEntryPreview(
           videoId: entry.videoId,
           title: entry.rawTitle,
@@ -1045,6 +1058,23 @@ class DownloadOrchestrator {
       final extension = p.extension(entity.path).replaceFirst('.', '').toLowerCase();
       if (extensions.contains(extension) &&
           !entity.path.endsWith('.info.json')) {
+        return entity.path;
+      }
+    }
+    return null;
+  }
+
+  /// Finds the thumbnail yt-dlp wrote into the quarantine directory on a
+  /// resumed entry where the download outcome is no longer available.
+  Future<String?> _findLocalThumbnail(String workDir, String videoId) async {
+    final dir = Directory(workDir);
+    if (!dir.existsSync()) return null;
+    const extensions = {'.jpg', '.jpeg', '.png', '.webp'};
+    for (final entity in dir.listSync()) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (extensions.contains(p.extension(name).toLowerCase()) &&
+          (name.startsWith(videoId) || name.startsWith('cover'))) {
         return entity.path;
       }
     }

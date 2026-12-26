@@ -38,6 +38,7 @@ class YandexSubscriptionSource implements SubscriptionSource {
     required int limit,
     String? cookiesFile,
     String? proxy,
+    bool fullDiscography = false,
   }) async {
     final trimmed = ref.trim();
     final artistId =
@@ -51,12 +52,25 @@ class YandexSubscriptionSource implements SubscriptionSource {
       throw const YandexMusicException('Yandex Music client is unavailable');
     }
     final token = await tokenProvider();
-    final tracks = await client.artistTracks(
-      artistId,
-      page: 0,
-      pageSize: limit < 1 ? 1 : limit,
-      token: token,
-    );
+    List<YandexTrack> tracks;
+    if (fullDiscography) {
+      tracks = await _fetchAllAlbums(client, artistId, token);
+      if (tracks.isEmpty) {
+        tracks = await client.artistTracks(
+          artistId,
+          page: 0,
+          pageSize: limit < 1 ? 1 : limit,
+          token: token,
+        );
+      }
+    } else {
+      tracks = await client.artistTracks(
+        artistId,
+        page: 0,
+        pageSize: limit < 1 ? 1 : limit,
+        token: token,
+      );
+    }
     String? name;
     try {
       name = await client.artistName(artistId, token: token);
@@ -80,5 +94,43 @@ class YandexSubscriptionSource implements SubscriptionSource {
           ),
       ],
     );
+  }
+
+  /// Enumerates the artist's direct albums and their tracks, newest first.
+  /// Unavailable albums are skipped so one bad release does not abort the
+  /// whole discography pass.
+  Future<List<YandexTrack>> _fetchAllAlbums(
+    YandexMusicClient client,
+    String artistId,
+    String? token,
+  ) async {
+    const pageSize = 100;
+    final albums = <YandexAlbum>[];
+    final seenAlbumIds = <String>{};
+    for (var page = 0; page < 20; page++) {
+      final batch = await client.artistAlbums(
+        artistId,
+        page: page,
+        pageSize: pageSize,
+        token: token,
+      );
+      for (final album in batch) {
+        if (seenAlbumIds.add(album.id)) albums.add(album);
+      }
+      if (batch.length < pageSize) break;
+    }
+    final tracks = <YandexTrack>[];
+    final seenTrackIds = <String>{};
+    for (final album in albums) {
+      try {
+        final full = await client.albumWithTracks(album.id, token: token);
+        for (final track in full.tracks) {
+          if (seenTrackIds.add(track.id)) tracks.add(track);
+        }
+      } on Object {
+        continue;
+      }
+    }
+    return tracks;
   }
 }

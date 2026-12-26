@@ -68,11 +68,12 @@ class YouTubeSubscriptionSource implements SubscriptionSource {
     required int limit,
     String? cookiesFile,
     String? proxy,
+    bool fullDiscography = false,
   }) async {
     final effectiveLimit = limit < 1 ? 1 : limit;
     final preview = await backend.resolve(
       videosUrl(ref),
-      playlistEnd: effectiveLimit,
+      playlistEnd: fullDiscography ? null : effectiveLimit,
       cookiesFile: cookiesFile,
       proxy: proxy,
     );

@@ -108,6 +108,7 @@ class MetadataService {
     required String workDir,
     required bool treatAsAlbum,
     String? playlistTitle,
+    String? localThumbnailPath,
     String? playlistUploader,
     TrackMetadata? existing,
     Set<String> manualFields = const {},
@@ -180,6 +181,7 @@ class MetadataService {
       workDir: workDir,
       releaseMbid: match?.releaseMbid,
       youtubeThumbnail: info.thumbnail,
+      localThumbnailPath: localThumbnailPath,
     );
     if (artworkPath != null) {
       provenance['artwork'] = match?.releaseMbid != null

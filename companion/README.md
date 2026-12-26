@@ -6,10 +6,10 @@ offline and this project never writes to it.
 
 ```
 paste a YouTube playlist URL
-  → download every available track (yt-dlp)
-  → enrich metadata (MusicBrainz + Cover Art Archive)
+  → download every available track (yt-dlp, including its thumbnail)
+  → enrich metadata (MusicBrainz + Cover Art Archive) and embed a square cover
   → match lyrics when confident (LRCLIB)
-  → write a clean library tree + M3U
+  → dump flat audio files into the library folder (or use a directory layout)
   → show per-track status and retry failures
 ```
 
@@ -35,8 +35,9 @@ paste a YouTube playlist URL
 5. **Subscriptions** – followed YouTube channels, add by channel URL, enable /
    pause, remove, "Check now" with live progress; new uploads are queued
    through the import pipeline.
-6. **Settings** – library root, path template, format/quality, concurrency,
-   proxy, cookies, MusicBrainz User-Agent, diagnostics, clear cache.
+6. **Settings** – library root, directory layout & full discography toggle,
+   path template, format/quality, concurrency, proxy, cookies, MusicBrainz
+   User-Agent, diagnostics, clear cache.
 
 ## Pipeline
 
@@ -63,17 +64,29 @@ playlist. Every transition runs in a database transaction.
 
 ## Library output
 
-Default template:
+**Directory layout is off by default**: finished audio files are dumped flat
+into the library root as `{title}.{ext}` (with ` (2)` suffixes on collisions).
+Embedded tags, a square cover (both embedded in the audio and written as
+`<track>.jpg` next to it), `.lrc` lyrics and `.info.json` sidecars, and a
+per-import M3U playlist are still produced.
+
+Enable **Use directory layout & full discography** in Settings to organize
+files with the path template:
 
 ```
 {albumArtist}/{year} - {album}/{track:02} - {title}.{ext}
 ```
 
+Turning it on also makes subscription checks pull the full discography from
+the corresponding service (all YouTube channel uploads; all Yandex artist
+direct albums and their tracks) instead of only recent items.
+
 Each component is sanitized (forbidden characters, reserved Windows names,
 trailing dots/spaces, 120-char cap) and collisions get ` (2)`. Files are
 downloaded and tagged in a quarantine directory, then moved into the library.
-An M3U playlist is written per import, and the yt-dlp info JSON can be kept as
-a sidecar.
+Covers prefer the thumbnail yt-dlp already downloaded next to the audio (centre-
+cropped to a square JPEG), falling back to Cover Art Archive or the YouTube
+thumbnail URL.
 
 ## PC ↔ phone sync
 
@@ -187,9 +200,13 @@ fvm dart run tool/import_cli.dart 'https://www.youtube.com/playlist?list=…' \
   --format opus --limit 10 --no-lyrics
 ```
 
+Use `--directory-layout` (or `--path-template`, which implies it) for templated
+subfolders and full-discography subscription checks; `--flat` forces the
+default flat dump into the library root.
+
 Options passed on the command line apply only to that run; saved GUI settings
-are not overwritten unless `--library-root`, `--path-template` or `--token` is
-given. For datacenter IPs where yt-dlp's default YouTube clients hit a bot
+are not overwritten unless `--library-root`, `--path-template`,
+`--directory-layout`, `--flat` or `--token` is given. For datacenter IPs where yt-dlp's default YouTube clients hit a bot
 check, the Rust core requests `player_client=visionos,android_vr` when no
 cookies are supplied. Override this with
 `BLISSID_YOUTUBE_PLAYER_CLIENTS=<clients>` (empty disables it); when cookies
@@ -231,12 +248,15 @@ fvm dart run tool/watch_cli.dart check            # idempotent; new uploads only
 fvm dart run tool/watch_cli.dart check --dry-run  # show what would be queued
 ```
 
-`check` fetches each channel's recent `/videos` listing (last 30 by default,
-configurable with `--limit` on `add`), skips already seen video ids and queues
-new tracks through the same pipeline as a manual import. Items that failed to
-download are retried on the next check; successful and intentionally skipped
-items are never re-queued. All items for a subscription accumulate in a single
-playlist. Sheets/Shorts can be ignored with `--min-duration 60` on `add`.
+By default `check` fetches each channel's recent `/videos` listing (last 30 by
+default, configurable with `--limit` on `add`). With **Use directory layout &
+full discography** enabled, it pulls all channel uploads (YouTube) or all
+direct albums and their tracks (Yandex Music) with no per-check `maxNew` cap.
+It skips already seen ids and queues new tracks through the same pipeline as a
+manual import. Items that failed to download are retried on the next check;
+successful and intentionally skipped items are never re-queued. All items for
+a subscription accumulate in a single playlist. Sheets/Shorts can be ignored
+with `--min-duration 60` on `add`.
 
 The repository ships user units for a check every 6 hours:
 

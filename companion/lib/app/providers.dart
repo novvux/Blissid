@@ -153,7 +153,9 @@ final libraryWriterProvider = Provider<LibraryWriter>((ref) {
       const CompanionSettings();
   return LibraryWriter(
     fs: ref.watch(libraryFileSystemProvider),
-    template: PathTemplate(settings.pathTemplate),
+    template: settings.useDirectoryLayout
+        ? PathTemplate(settings.pathTemplate)
+        : PathTemplate.flatTemplate,
   );
 });
 

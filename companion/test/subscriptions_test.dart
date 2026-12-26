@@ -45,19 +45,23 @@ class _FakeSource implements SubscriptionSource {
     );
   }
 
+  bool? lastFullDiscography;
+
   @override
   Future<SourceFetch> fetchTracks({
     required String ref,
     required int limit,
     String? cookiesFile,
     String? proxy,
+    bool fullDiscography = false,
   }) async {
     fetches++;
     lastRef = ref;
     lastLimit = limit;
+    lastFullDiscography = fullDiscography;
     if (failWith != null) throw failWith!;
     return SourceFetch(
-      tracks: tracks.take(limit).toList(),
+      tracks: fullDiscography ? tracks : tracks.take(limit).toList(),
       channelName: 'Channel $ref',
     );
   }
@@ -244,6 +248,24 @@ void main() {
     expect(secondItems.every((i) => i.state == 'done'), isTrue);
     expect(await db.select(db.playlists).get(), hasLength(1));
     expect(await db.select(db.tracks).get(), hasLength(2));
+  });
+
+  test('full discography mode ignores the small source limit and maxNew cap',
+      () async {
+    await SettingsRepository(db).save(
+      (await SettingsRepository(db).load()).copyWith(
+        useDirectoryLayout: true,
+      ),
+    );
+    source.tracks = [for (var i = 1; i <= 35; i++) _track('v$i')];
+    final sub = await service.add('fake:channel', sourceLimit: 2);
+
+    final report = await service.check(sub);
+    expect(source.lastFullDiscography, isTrue);
+    expect(report.fetched, 35);
+    expect(report.enqueued, 35);
+    expect(report.done, 35);
+    expect(await service.items(sub.id), hasLength(35));
   });
 
   test('disabled subscription is not fetched or queued', () async {

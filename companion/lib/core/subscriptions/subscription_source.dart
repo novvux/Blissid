@@ -64,5 +64,6 @@ abstract class SubscriptionSource {
     required int limit,
     String? cookiesFile,
     String? proxy,
+    bool fullDiscography = false,
   });
 }

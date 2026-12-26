@@ -19,7 +19,7 @@ class PathTemplate {
       '{albumArtist}/{year} - {album}/{track:02} - {title}.{ext}';
 
   /// Flat dump into the library root, used when directory layout is disabled.
-  static const flatTemplate = '{title}.{ext}';
+  static const PathTemplate flatTemplate = PathTemplate('{title}.{ext}');
 
   static const knownFields = {
     'albumArtist',

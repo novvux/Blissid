@@ -29,7 +29,9 @@ Options:
   --keep-info-json         keep yt-dlp's .info.json next to each track
   --no-lyrics              skip the LRCLIB lyrics lookup
   --album                  treat the playlist as one album (override artist/album)
-  --path-template <tpl>    library path template
+  --path-template <tpl>    library path template (implies --directory-layout)
+  --directory-layout       use path template + full artist/channel discography
+  --flat                   dump audio files into the library root (default)
   --support-dir <dir>      database/quarantine/logs directory
                            (default: ~/.local/share/blissid_companion)
   --core-lib <path>        path to libblissid_companion_core.so
@@ -50,6 +52,7 @@ class _Options {
   bool lyrics = true;
   bool album = false;
   String? pathTemplate;
+  bool? useDirectoryLayout;
   String? supportDir;
   String? coreLib;
   bool reuseExisting = true;
@@ -122,6 +125,10 @@ _Options? _parseArgs(List<String> args) {
       case '--path-template':
         options.pathTemplate = value(i, args[i]);
         i++;
+      case '--directory-layout':
+        options.useDirectoryLayout = true;
+      case '--flat':
+        options.useDirectoryLayout = false;
       case '--support-dir':
         options.supportDir = value(i, args[i]);
         i++;
@@ -169,14 +176,22 @@ Future<void> _run(_Options options) async {
       // --format or --no-lyrics do not silently change the GUI's saved settings.
       saveSettings: options.libraryRoot != null ||
           options.pathTemplate != null ||
-          options.token != null,
+          options.token != null ||
+          options.useDirectoryLayout != null,
       prepareSettings: (settings) {
         var next = settings;
         if (options.libraryRoot != null) {
           next = next.copyWith(libraryRoot: options.libraryRoot!);
         }
         if (options.pathTemplate != null) {
-          next = next.copyWith(pathTemplate: options.pathTemplate!);
+          next = next.copyWith(
+            pathTemplate: options.pathTemplate!,
+            useDirectoryLayout: options.useDirectoryLayout ?? true,
+          );
+        } else if (options.useDirectoryLayout != null) {
+          next = next.copyWith(
+            useDirectoryLayout: options.useDirectoryLayout!,
+          );
         }
         if (options.token != null) {
           next = next.copyWith(yandexToken: options.token!);

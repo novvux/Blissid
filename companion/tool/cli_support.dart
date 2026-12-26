@@ -192,7 +192,9 @@ class CliImportSetup {
       final lyrics = LyricsService(client: LrclibClient(http));
       final libraryWriter = LibraryWriter(
         fs: LocalLibraryFileSystem(settings.libraryRoot),
-        template: PathTemplate(settings.pathTemplate),
+        template: settings.useDirectoryLayout
+            ? PathTemplate(settings.pathTemplate)
+            : PathTemplate.flatTemplate,
       );
       final log = AppLog(Directory(p.join(supportDir.path, 'logs')));
       final featureService = TrackFeatureService(

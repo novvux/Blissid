@@ -43,6 +43,34 @@ void main() {
     expect(cover.width, lessThanOrEqualTo(1024));
   });
 
+  test('prefers the local yt-dlp thumbnail without another HTTP request',
+      () async {
+    final thumbnail = img.Image(width: 800, height: 450);
+    img.fill(thumbnail, color: img.ColorRgb8(220, 40, 60));
+    final client = ResilientHttpClient(
+      MockClient((request) async => http.Response('should not be fetched', 500)),
+      maxAttempts: 1,
+    );
+    final workDir = Directory.systemTemp.createTempSync('blissid_local_art');
+    addTearDown(() {
+      client.close();
+      workDir.deleteSync(recursive: true);
+    });
+    final local = File('${workDir.path}/vid123.jpg')
+      ..writeAsBytesSync(img.encodeJpg(thumbnail, quality: 95));
+
+    final path = await ArtworkService(client).fetch(
+      workDir: workDir.path,
+      youtubeThumbnail: 'https://i.ytimg.com/vi/vid123/hqdefault.jpg',
+      localThumbnailPath: local.path,
+    );
+    expect(path, isNotNull);
+    expect(path, endsWith('/cover.jpg'));
+    final cover = img.decodeImage(File(path!).readAsBytesSync())!;
+    expect((cover.width, cover.height), (450, 450));
+    expect(local.existsSync(), isTrue);
+  });
+
   test('returns null when every source fails', () async {
     final client = ResilientHttpClient(
       MockClient((request) async => http.Response('nope', 404)),

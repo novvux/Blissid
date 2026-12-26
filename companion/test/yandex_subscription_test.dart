@@ -110,6 +110,47 @@ void main() {
     expect(tracksRequest.queryParameters['page-size'], '5');
   });
 
+  test('fullDiscography enumerates direct albums and their tracks', () async {
+    final discoHttp = ResilientHttpClient(
+      MockClient((request) async {
+        if (request.url.path == '/artists/1001/direct-albums') {
+          return http.Response(
+            '{"result":{"albums":[{"id":2001,"title":"Album One"}]}}',
+            200,
+          );
+        }
+        if (request.url.path == '/albums/2001/with-tracks') {
+          return http.Response(_fixture('album_with_tracks.json'), 200);
+        }
+        if (request.url.path == '/artists/1001/brief-info') {
+          return http.Response(_fixture('artist_brief_info.json'), 200);
+        }
+        return http.Response('not found', 404);
+      }),
+      maxAttempts: 1,
+    );
+    addTearDown(discoHttp.close);
+    final source = YandexSubscriptionSource(
+      client: YandexMusicClient(
+        discoHttp,
+        baseUrl: 'https://api.music.yandex.net',
+      ),
+      tokenProvider: () async => 'sub-token',
+    );
+
+    final fetch = await source.fetchTracks(
+      ref: 'https://music.yandex.ru/artist/1001',
+      limit: 1,
+      fullDiscography: true,
+    );
+    expect(fetch.channelName, 'Fixture Artist');
+    expect(fetch.tracks.map((t) => t.itemKey), ['3001', '3002']);
+    expect(
+      fetch.tracks.every((t) => t.url.contains('/album/2001/')),
+      isTrue,
+    );
+  });
+
   test('Yandex subscription queues new tracks once with maxNew', () async {
     final db = AppDatabase(NativeDatabase.memory());
     final support = Directory.systemTemp.createTempSync('blissid_yandex_sub');
