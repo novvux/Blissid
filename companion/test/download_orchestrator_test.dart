@@ -100,6 +100,42 @@ void main() {
     expect(backend.downloadedIds.toSet(), {'v1', 'v2'});
   });
 
+  test('re-importing a video in another playlist reuses the existing track',
+      () async {
+    const plan = ImportPlanOptions(
+      settings: CompanionSettings(lyricsEnabled: false),
+    );
+    final first = await orchestrator.createPlaylist(
+      preview: fixturePreview,
+      plan: plan,
+    );
+    await orchestrator.run(first);
+    final tracksBefore = await db.select(db.tracks).get();
+    expect(tracksBefore, hasLength(2));
+    final idsByVideo = {for (final t in tracksBefore) t.videoId: t.id};
+
+    // A second playlist with the same videos (full-discography check or
+    // re-import) must not violate tracks.video_id UNIQUE.
+    final again = await orchestrator.createPlaylist(
+      preview: fixturePreview,
+      plan: plan,
+    );
+    await orchestrator.run(again);
+
+    final tracksAfter = await db.select(db.tracks).get();
+    expect(tracksAfter, hasLength(2));
+    expect(
+      {for (final t in tracksAfter) t.videoId: t.id},
+      idsByVideo,
+    );
+    final entries = await db.select(db.playlistEntries).get();
+    expect(entries.where((e) => e.state == 'done'), hasLength(4));
+    expect(
+      entries.where((e) => e.state == 'done').every((e) => e.trackId != null),
+      isTrue,
+    );
+  });
+
   test('a failed download is retryable and does not abort the playlist', () async {
     final playlistId = await orchestrator.createPlaylist(
       preview: fixturePreview,

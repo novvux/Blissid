@@ -210,6 +210,7 @@ class DownloadOrchestrator {
           ),
           updatedAt: now,
         ),
+        mode: InsertMode.insertOrIgnore,
       );
     }
   }
@@ -671,45 +672,69 @@ class DownloadOrchestrator {
         infoJsonText: infoText,
       );
 
-      final trackId = entry.trackId ?? _uuid.v4();
       final entryVideoId = entry.videoId;
       final entryVideoUrl = options.preserveTags
           ? 'https://music.yandex.ru/track/${entry.videoId}'
           : _videoUrl(entry);
       final now = DateTime.now();
+      late final String trackId;
       await db.transaction(() async {
-        await db.into(db.tracks).insertOnConflictUpdate(
-          TracksCompanion.insert(
-            id: trackId,
-            videoId: entryVideoId,
-            filePath: published.relativePath,
-            title: enriched.metadata.title,
-            artist: enriched.metadata.artistLine,
-            album: enriched.metadata.album,
-            albumArtist: enriched.metadata.albumArtist,
-            trackNo: Value(enriched.metadata.trackNo),
-            discNo: Value(enriched.metadata.discNo),
-            year: Value(enriched.metadata.year),
-            genre: Value(enriched.metadata.genre),
-            isrc: Value(enriched.metadata.isrc),
-            mbid: Value(enriched.metadata.mbid),
-            artworkPath: Value(published.coverPath ?? enriched.metadata.artworkPath),
-            durationMs: Value(enriched.metadata.durationMs),
-            metadataSourceJson: Value(
-              jsonEncode(enriched.metadata.metadataSource),
-            ),
-            lyricsState: Value(
-              lyricsMatch.match == null
-                  ? 'none'
-                  : lyricsMatch.match!.synced
-                  ? 'synced'
-                  : 'plain',
-            ),
-            sourceUrl: Value(entryVideoUrl),
-            createdAt: now,
-            updatedAt: now,
+        // `tracks.video_id` is UNIQUE while insertOnConflictUpdate resolves
+        // conflicts on the primary key (`id`) only. Re-importing a video (or
+        // pulling it from a second subscription playlist) therefore used to
+        // fail with SQLITE_CONSTRAINT_UNIQUE. Resolve the existing row first
+        // and upsert on video_id so concurrent writes cannot break it either.
+        final existingByVideo = await (db.select(db.tracks)
+              ..where((t) => t.videoId.equals(entryVideoId)))
+            .getSingleOrNull();
+        final resolvedId = entry?.trackId ?? existingByVideo?.id ?? _uuid.v4();
+        final companion = TracksCompanion.insert(
+          id: resolvedId,
+          videoId: entryVideoId,
+          filePath: published.relativePath,
+          title: enriched.metadata.title,
+          artist: enriched.metadata.artistLine,
+          album: enriched.metadata.album,
+          albumArtist: enriched.metadata.albumArtist,
+          trackNo: Value(enriched.metadata.trackNo),
+          discNo: Value(enriched.metadata.discNo),
+          year: Value(enriched.metadata.year),
+          genre: Value(enriched.metadata.genre),
+          isrc: Value(enriched.metadata.isrc),
+          mbid: Value(enriched.metadata.mbid),
+          artworkPath: Value(published.coverPath ?? enriched.metadata.artworkPath),
+          durationMs: Value(enriched.metadata.durationMs),
+          metadataSourceJson: Value(
+            jsonEncode(enriched.metadata.metadataSource),
+          ),
+          lyricsState: Value(
+            lyricsMatch.match == null
+                ? 'none'
+                : lyricsMatch.match!.synced
+                ? 'synced'
+                : 'plain',
+          ),
+          sourceUrl: Value(entryVideoUrl),
+          createdAt: now,
+          updatedAt: now,
+        );
+        final updateColumns =
+            Map<String, Expression>.from(companion.toColumns(false))
+              ..remove('id')
+              ..remove('video_id');
+        await db.into(db.tracks).insert(
+          companion,
+          onConflict: DoUpdate(
+            (_) => _ColumnsInsertable(updateColumns),
+            target: [db.tracks.videoId],
           ),
         );
+        // Keep the row's authoritative id (important if another process won
+        // the race and created the row with a different generated id).
+        trackId = (await (db.select(db.tracks)
+              ..where((t) => t.videoId.equals(entryVideoId)))
+            .getSingle())
+            .id;
         if (lyricsMatch.match != null) {
           await db.into(db.lyricsTable).insertOnConflictUpdate(
             LyricsTableCompanion.insert(
@@ -1193,6 +1218,16 @@ class DownloadOrchestrator {
     }
     return const {};
   }
+}
+
+/// Adapts a prebuilt column map for Drift's `DoUpdate` upsert clause.
+class _ColumnsInsertable<T> implements Insertable<T> {
+  const _ColumnsInsertable(this.columns);
+
+  final Map<String, Expression> columns;
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) => columns;
 }
 
 class LyricsMatchHolder {
