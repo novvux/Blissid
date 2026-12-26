@@ -1,9 +1,11 @@
 package org.sunsetware.phocid.ui.views.player
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -56,6 +59,7 @@ sealed class PlayerScreenLyricsView {
         currentPosition: () -> Long,
         preferences: Preferences,
         onDisableAutoScroll: () -> Unit,
+        onSeekTo: (Duration) -> Unit,
     )
 }
 
@@ -68,6 +72,7 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
         currentPosition: () -> Long,
         preferences: Preferences,
         onDisableAutoScroll: () -> Unit,
+        onSeekTo: (Duration) -> Unit,
     ) {
         fun getLineIndex(): Int? {
             return (lyrics as? PlayerScreenLyrics.Synced)
@@ -159,12 +164,19 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
                     content = {
                         when (lyrics) {
                             is PlayerScreenLyrics.Synced -> {
-                                lyrics.value.lines.forEachIndexed { index, (_, text) ->
+                                lyrics.value.lines.forEachIndexed { index, (timestamp, text) ->
                                     val alpha by
                                         animateFloatAsState(
                                             if (index == currentLineIndex) 1f else INACTIVE_ALPHA,
                                         )
-                                    Text(text, style = textStyle, modifier = Modifier.alpha(alpha))
+                                    Text(
+                                        text,
+                                        style = textStyle,
+                                        modifier =
+                                            Modifier.fillMaxWidth()
+                                                .alpha(alpha)
+                                                .clickable { onSeekTo(timestamp) },
+                                    )
                                 }
                             }
                             is PlayerScreenLyrics.Unsynced -> {

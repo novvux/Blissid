@@ -436,6 +436,10 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
                                 currentPosition = { playerManager.currentPosition },
                                 preferences = preferences,
                                 onDisableAutoScroll = { lyricsViewAutoScroll = false },
+                                onSeekTo = {
+                                    playerManager.seekToPosition(it.inWholeMilliseconds)
+                                    lyricsViewAutoScroll = true
+                                },
                             )
                         }
                         Box {

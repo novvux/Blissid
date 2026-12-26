@@ -4,17 +4,23 @@ Extend statistics screen
 Update app icon to Walrus or bearded seal
 Publish to fdroid https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Guide/
 (DONE) Move and test disabling recommendations
-Add russian translation to readme
-Transition to line with synced lyrics
+(DONE) Add russian translation to readme
+(DONE) Transition to line with synced lyrics
 (DONE) Start radio from playlist
 (DONE) Restock button on daily playlist
 (DONE) Crossfade
 (DONE) Чтобы конец предыдущего был похож на начало следующего
-Add togglable to stop collectiong user data
+(DONE) Add togglable to stop collectiong user data
 First time screen because people doesn't want to open settings
 Better icons for special playlists
 Move buttons around so people can understand they exist (in tracks menu)
-Add transcribing with Whisper
+Fix lag when changing tracks with crossfade
+Expandable recents playlist
+Effects to albumart
+Start radio from album
+
+*Probably* Add transcribing with Whisper
+*Probably* Add translator for lyrics
 
 *Maybe* Add support for skins
 *Maybe* A button to stop special playlist from updating
