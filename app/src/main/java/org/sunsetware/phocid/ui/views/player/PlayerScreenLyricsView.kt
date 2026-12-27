@@ -1,11 +1,8 @@
 package org.sunsetware.phocid.ui.views.player
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +15,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -26,11 +25,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
@@ -38,6 +43,7 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.isActive
@@ -84,6 +90,8 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
         val padding = 16.dp
         val background = MaterialTheme.colorScheme.surfaceContainerLow
         val scrollState = rememberScrollState()
+        val coroutineScope = rememberCoroutineScope()
+        val updatedOnSeekTo = rememberUpdatedState(onSeekTo)
         val firstAutoPlayQueueScroll = remember { AtomicBoolean(true) }
         val linePositions = remember { AtomicReference(emptyList<Int>()) }
         var currentLineIndex by remember { mutableStateOf(null as Int?) }
@@ -116,6 +124,7 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
         }
 
         val density = LocalDensity.current
+        val viewConfiguration = LocalViewConfiguration.current
         CompositionLocalProvider(
             LocalDensity provides
                 Density(density.density, density.fontScale * preferences.lyricsSizeMultiplier),
@@ -151,10 +160,70 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
                                 )
                             }
                         }
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(pass = PointerEventPass.Initial)
-                                onDisableAutoScroll()
+                        .pointerInput(lyrics) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitPointerEventScope {
+                                while (coroutineScope.isActive) {
+                                    // Detect taps in the Initial pass, before verticalScroll can
+                                    // consume pointer events during an auto-scroll animation.
+                                    val down =
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                            .changes
+                                            .firstOrNull { it.changedToDown() }
+                                            ?: continue
+                                    val downId = down.id
+                                    val downPosition = down.position
+                                    onDisableAutoScroll()
+                                    coroutineScope.launch { scrollState.stopScroll() }
+
+                                    var isTap = true
+                                    var isRelease = false
+                                    var event: PointerEvent
+                                    do {
+                                        event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.changes.any { it.changedToDown() }) {
+                                            isTap = false
+                                        }
+                                        val change = event.changes.firstOrNull { it.id == downId }
+                                        if (
+                                            change != null &&
+                                                (change.position - downPosition).getDistance() >
+                                                    touchSlop
+                                        ) {
+                                            isTap = false
+                                        }
+                                        isRelease = event.type == PointerEventType.Release
+                                    } while (event.changes.any { it.pressed })
+
+                                    if (isTap && isRelease && lyrics is PlayerScreenLyrics.Synced) {
+                                        val positions = linePositions.get()
+                                        val contentY = downPosition.y + scrollState.value
+                                        val nearest =
+                                            positions.withIndex().minByOrNull {
+                                                abs(it.value - contentY)
+                                            }
+                                        if (nearest != null) {
+                                            val prev = positions.getOrNull(nearest.index - 1)
+                                            val next = positions.getOrNull(nearest.index + 1)
+                                            val lower =
+                                                prev?.let { (nearest.value - it) / 2f }
+                                                    ?: next?.let { (it - nearest.value) / 2f }
+                                                    ?: Float.MAX_VALUE
+                                            val upper =
+                                                next?.let { (it - nearest.value) / 2f }
+                                                    ?: prev?.let { (nearest.value - it) / 2f }
+                                                    ?: Float.MAX_VALUE
+                                            val delta = contentY - nearest.value
+                                            if (delta in -lower..upper) {
+                                                lyrics.value.lines
+                                                    .getOrNull(nearest.index)
+                                                    ?.let { (timestamp, _) ->
+                                                        updatedOnSeekTo.value(timestamp)
+                                                    }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         .verticalScroll(scrollState)
@@ -173,9 +242,12 @@ object PlayerScreenLyricsViewDefault : PlayerScreenLyricsView() {
                                         text,
                                         style = textStyle,
                                         modifier =
-                                            Modifier.fillMaxWidth()
-                                                .alpha(alpha)
-                                                .clickable { onSeekTo(timestamp) },
+                                            Modifier.alpha(alpha).semantics {
+                                                onClick {
+                                                    updatedOnSeekTo.value(timestamp)
+                                                    true
+                                                }
+                                            },
                                     )
                                 }
                             }
