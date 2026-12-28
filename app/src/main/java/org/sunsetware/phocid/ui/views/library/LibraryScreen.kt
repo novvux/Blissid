@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -209,6 +210,7 @@ fun LibraryScreen(
     var homeSearchQueryBuffer by remember {
         mutableStateOf(viewModel.uiManager.libraryScreenSearchQuery.value)
     }
+    var homeSearchFocused by remember { mutableStateOf(false) }
     val collectionSearchPositionIndicator by
         remember(currentCollection) {
                 currentCollection?.let { collection ->
@@ -225,10 +227,30 @@ fun LibraryScreen(
             .collectAsStateWithLifecycle()
     var collectionSearchQueryBuffer by
         remember(currentCollection) { mutableStateOf(currentCollection?.searchQuery?.value) }
+    val isSearchActive = homeSearchFocused || collectionSearchQueryBuffer != null
+    val playAll =
+        remember(currentCollection, libraryIndex, preferences) {
+            {
+                playerManager.setTracks(
+                    currentCollection?.multiSelectState?.items?.value?.flatMap {
+                        it.value.info.playTracks
+                    }
+                        ?: libraryIndex.tracks.values.let { tracks ->
+                            val tracksTab = preferences.tabSettings[LibraryScreenTabType.TRACKS]!!
+                            tracks.sorted(
+                                preferences.sortCollator,
+                                tracksTab.sortingKeys,
+                                tracksTab.sortAscending,
+                            )
+                        },
+                    null,
+                )
+            }
+        }
     var viewSettingsVisibility by remember { mutableStateOf(false) }
     var maxGridSize by remember { mutableIntStateOf(4) }
     val overflowMenuItems =
-        remember(currentCollection, currentHomeTab, preferences) {
+        remember(currentCollection, currentHomeTab, preferences, isSearchActive, playAll) {
             when {
                 currentCollection != null -> {
                     listOf(
@@ -286,13 +308,22 @@ fun LibraryScreen(
                     )
                 else -> emptyList()
             } +
+                (if (isSearchActive)
+                    listOf(
+                        MenuItem.Button(
+                            Strings[R.string.track_play_all],
+                            Icons.AutoMirrored.Filled.PlaylistPlay,
+                            onClick = playAll,
+                        ),
+                        MenuItem.Button(
+                            Strings[R.string.view_settings],
+                            Icons.AutoMirrored.Filled.ViewList,
+                        ) {
+                            viewSettingsVisibility = true
+                        },
+                    )
+                else emptyList()) +
                 listOf(
-                    MenuItem.Button(
-                        Strings[R.string.view_settings],
-                        Icons.AutoMirrored.Filled.ViewList,
-                    ) {
-                        viewSettingsVisibility = true
-                    },
                     MenuItem.Button(Strings[R.string.library_rescan], Icons.Filled.Refresh) {
                         viewModel.scanLibrary(true)
                     },
@@ -337,23 +368,10 @@ fun LibraryScreen(
                 onBack = { uiManager.back() },
                 searchQuery = homeSearchQueryBuffer,
                 onSearchQueryChange = { query -> homeSearchQueryBuffer = query },
-                onPlayAll = {
-                    playerManager.setTracks(
-                        currentCollection?.multiSelectState?.items?.value?.flatMap {
-                            it.value.info.playTracks
-                        }
-                            ?: libraryIndex.tracks.values.let { tracks ->
-                                val tracksTab =
-                                    preferences.tabSettings[LibraryScreenTabType.TRACKS]!!
-                                tracks.sorted(
-                                    preferences.sortCollator,
-                                    tracksTab.sortingKeys,
-                                    tracksTab.sortAscending,
-                                )
-                            },
-                        null,
-                    )
-                },
+                onSearchFocusChange = { homeSearchFocused = it },
+                hideActionButtons = isSearchActive,
+                onViewSettingsClick = { viewSettingsVisibility = true },
+                onPlayAll = playAll,
                 selectedCount = currentSelectedCount,
                 menuItems = overflowMenuItems,
             )
@@ -508,7 +526,10 @@ private fun TopBar(
     onBack: () -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
+    onSearchFocusChange: (Boolean) -> Unit,
+    hideActionButtons: Boolean,
     onPlayAll: () -> Unit,
+    onViewSettingsClick: () -> Unit,
     selectedCount: Int,
     menuItems: List<MenuItem>,
 ) {
@@ -554,7 +575,7 @@ private fun TopBar(
                     keepRoot = false,
                 ) { animatedTitle ->
                     if (animatedTitle == null) {
-                        HomeSearchBar(searchQuery, onSearchQueryChange)
+                        HomeSearchBar(searchQuery, onSearchQueryChange, onSearchFocusChange)
                     } else {
                         Box(modifier = Modifier.fillMaxHeight())
                     }
@@ -580,11 +601,21 @@ private fun TopBar(
         },
         actions = {
             Row {
-                IconButton(onClick = onPlayAll) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.PlaylistPlay,
-                        contentDescription = Strings[R.string.track_play_all],
-                    )
+                AnimatedVisibility(visible = !hideActionButtons) {
+                    Row {
+                        IconButton(onClick = onPlayAll) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistPlay,
+                                contentDescription = Strings[R.string.track_play_all],
+                            )
+                        }
+                        IconButton(onClick = onViewSettingsClick) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ViewList,
+                                contentDescription = Strings[R.string.view_settings],
+                            )
+                        }
+                    }
                 }
                 OverflowMenu(menuItems)
             }
@@ -599,9 +630,14 @@ private fun TopBar(
 }
 
 @Composable
-private fun HomeSearchBar(value: String, onValueChange: (String) -> Unit) {
+private fun HomeSearchBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+) {
     val focusManager = LocalFocusManager.current
     var focus by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { onFocusChange(false) } }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -610,7 +646,12 @@ private fun HomeSearchBar(value: String, onValueChange: (String) -> Unit) {
         keyboardActions = KeyboardActions { focusManager.clearFocus() },
         textStyle = Typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-        modifier = Modifier.onFocusChanged { focus = it.isFocused }.height(48.dp),
+        modifier =
+            Modifier.onFocusChanged {
+                    focus = it.isFocused
+                    onFocusChange(it.isFocused)
+                }
+                .height(48.dp),
     ) { innerTextField ->
         Surface(
             shape = CircleShape,
