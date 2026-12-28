@@ -22,6 +22,7 @@ Start radio from album
 *Probably* Add transcribing with Whisper (nope)
 *Probably* Add translator for lyrics
 
+*Maybe* Change icons for playlist
 *Maybe* Add support for skins
 *Maybe* A button to stop special playlist from updating
 

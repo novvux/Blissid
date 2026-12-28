@@ -10,9 +10,13 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Nature
+import androidx.compose.material.icons.outlined.Waves
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
@@ -95,35 +99,35 @@ enum class SpecialPlaylist(
         UUID.fromString("00000000-0000-8000-8000-000000000001"),
         R.string.playlist_special_daily_mix,
         2,
-        Icons.AutoMirrored.Outlined.QueueMusic,
+        Icons.Outlined.CalendarToday,
         Color(0xff7f9cf5),
     ),
     MOOD_1(
         UUID.fromString("00000000-0000-8000-8000-000000000003"),
         R.string.playlist_special_mood_1,
         3,
-        Icons.AutoMirrored.Outlined.QueueMusic,
+        Icons.Outlined.WbSunny,
         Color(0xfff5a97f),
     ),
     MOOD_2(
         UUID.fromString("00000000-0000-8000-8000-000000000004"),
         R.string.playlist_special_mood_2,
         4,
-        Icons.AutoMirrored.Outlined.QueueMusic,
+        Icons.Outlined.Nature,
         Color(0xffa6da95),
     ),
     MOOD_3(
         UUID.fromString("00000000-0000-8000-8000-000000000005"),
         R.string.playlist_special_mood_3,
         5,
-        Icons.AutoMirrored.Outlined.QueueMusic,
+        Icons.Outlined.Waves,
         Color(0xff8aadf4),
     ),
     MOOD_4(
         UUID.fromString("00000000-0000-8000-8000-000000000006"),
         R.string.playlist_special_mood_4,
         6,
-        Icons.AutoMirrored.Outlined.QueueMusic,
+        Icons.Outlined.AutoAwesome,
         Color(0xffc6a0f6),
     ),
 }
