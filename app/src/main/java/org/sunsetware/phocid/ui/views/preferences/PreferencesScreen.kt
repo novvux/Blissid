@@ -1145,6 +1145,20 @@ private val Statistics =
                 value = { it.recentPlaylistEnabled },
                 onSetValue = { preferences, new -> preferences.copy(recentPlaylistEnabled = new) },
             ),
+            Item.Slider(
+                title = { Strings[R.string.preferences_statistics_recent_playlist_track_count] },
+                numberFormatter = { it.roundToInt().toString() },
+                icon = Icons.Filled.TableRows,
+                value = { it.recentPlaylistTrackCount.toFloat() },
+                default = 100f,
+                min = 10f,
+                max = 500f,
+                steps = 48,
+                enabled = { preferences.statisticsEnabled && preferences.recentPlaylistEnabled },
+                onSetValue = { preferences, new ->
+                    preferences.copy(recentPlaylistTrackCount = new.roundToInt())
+                },
+            ),
             Item.Header { Strings[R.string.preferences_statistics_overview] },
             Item.NonInteractive(
                 title = { Strings[R.string.preferences_statistics_tracks_played] },

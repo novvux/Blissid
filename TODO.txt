@@ -12,10 +12,10 @@ Publish to fdroid https://f-droid.org/docs/Submitting_to_F-Droid_Quick_Start_Gui
 (DONE) Чтобы конец предыдущего был похож на начало следующего
 (DONE) Add togglable to stop collectiong user data
 First time screen because people doesn't want to open settings
-Better icons for special playlists
+(DONE) Better icons for special playlists
 (DONE) Move buttons around so people can understand they exist (in tracks menu)
 Fix lag when changing tracks with crossfade
-Expandable recents playlist
+(DONE) Expandable recents playlist
 Effects to albumart
 Start radio from album
 

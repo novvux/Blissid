@@ -305,6 +305,7 @@
     <string name="preferences_statistics_overview">Обзор</string>
     <string name="preferences_statistics_recent_playlist">Плейлист недавно прослушанных</string>
     <string name="preferences_statistics_recent_playlist_subtitle">Показывать плейлист, созданный из истории прослушивания</string>
+    <string name="preferences_statistics_recent_playlist_track_count">Количество песен в недавно прослушанных</string>
     <string name="preferences_statistics_total_plays">Всего прослушиваний</string>
     <string name="preferences_statistics_total_skips">Всего пропусков</string>
     <string name="preferences_statistics_tracks_played">Прослушано песен</string>

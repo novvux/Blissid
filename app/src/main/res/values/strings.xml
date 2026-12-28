@@ -146,6 +146,7 @@
     <string name="preferences_statistics_overview">Overview</string>
     <string name="preferences_statistics_recent_playlist">Recently played playlist</string>
     <string name="preferences_statistics_recent_playlist_subtitle">Show the playlist generated from your listening history</string>
+    <string name="preferences_statistics_recent_playlist_track_count">Recently played track count</string>
     <string name="preferences_statistics_total_plays">Total plays</string>
     <string name="preferences_statistics_total_skips">Total skips</string>
     <string name="preferences_statistics_tracks_played">Tracks played</string>

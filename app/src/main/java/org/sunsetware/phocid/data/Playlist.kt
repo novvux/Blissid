@@ -148,7 +148,6 @@ val SpecialPlaylist?.isDailyPlaylist: Boolean
 val SpecialPlaylistLookup = SpecialPlaylist.entries.associateBy { it.key }
 
 private const val DAILY_MIX_DEBOUNCE_MILLIS = 2000L
-private const val RECENT_PLAYLIST_LIMIT = 100
 private const val DAILY_MIX_SEED_COUNT = 4
 private const val DAILY_MIX_RECENT_WINDOW_MILLIS = 14L * 24 * 60 * 60 * 1000
 
@@ -351,11 +350,13 @@ class PlaylistManager(
                     Triple(
                         history,
                         library,
-                        prefs.statisticsEnabled && prefs.recentPlaylistEnabled,
+                        if (prefs.statisticsEnabled && prefs.recentPlaylistEnabled)
+                            prefs.recentPlaylistTrackCount
+                        else 0,
                     )
                 }
-                .collect { (history, library, enabled) ->
-                    val recentPaths = recentPlaylistPaths(history, library, enabled)
+                .collect { (history, library, limit) ->
+                    val recentPaths = recentPlaylistPaths(history, library, limit)
                     val currentPaths =
                         _playlists.value[SpecialPlaylist.RECENT.key]
                             ?.entries
@@ -805,20 +806,20 @@ class PlaylistManager(
         return weightedSample(weighted, DAILY_MIX_SEED_COUNT, rng)
     }
 
-    /** Paths of the most recently played tracks, or none when the playlist is disabled. */
+    /** Paths of the most recently played tracks, or none when [limit] is not positive. */
     private fun recentPlaylistPaths(
         history: ListeningHistory,
         library: LibraryIndex,
-        enabled: Boolean,
+        limit: Int,
     ): List<String> {
-        if (!enabled) return emptyList()
+        if (limit <= 0) return emptyList()
         return history.entries
             .asSequence()
             .filter { it.value.lastPlayedAt > 0 }
             .sortedByDescending { it.value.lastPlayedAt }
             .mapNotNull { (id, _) -> library.tracks[id]?.path }
             .distinct()
-            .take(RECENT_PLAYLIST_LIMIT)
+            .take(limit)
             .toList()
     }
 

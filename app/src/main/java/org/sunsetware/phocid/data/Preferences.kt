@@ -80,6 +80,8 @@ data class Preferences(
     val statisticsEnabled: Boolean = true,
     /** Whether the statistics-backed "Recently played" playlist is shown. */
     val recentPlaylistEnabled: Boolean = true,
+    /** Maximum number of tracks in the "Recently played" playlist. */
+    val recentPlaylistTrackCount: Int = 100,
     // Home screen
     val tabOrderAndVisibility: List<Pair<LibraryScreenTabType, Boolean>> =
         LibraryScreenTabType.entries.map { it to true },
