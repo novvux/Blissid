@@ -40,6 +40,9 @@ class PlayerManager(
     val currentPosition: Long
         get() = mediaController.currentPosition
 
+    val audioSessionId: Int
+        get() = mediaController.sessionExtras.getInt(AUDIO_SESSION_ID_KEY)
+
     private var playbackPreferenceJob = null as Job?
 
     override fun close() {

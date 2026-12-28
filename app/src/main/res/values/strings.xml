@@ -51,6 +51,8 @@
     <string name="permission_dialog_grant">Grant</string>
     <string name="permission_dialog_title">Permission required</string>
     <string name="player_clear_queue">Clear queue</string>
+    <string name="player_artwork_animations_enable">Enable album art animations</string>
+    <string name="player_artwork_animations_disable">Disable album art animations</string>
     <string name="player_close_lyrics">Close lyrics</string>
     <string name="player_lyrics">Lyrics</string>
     <string name="player_lyrics_auto_scroll">Auto scroll lyrics</string>
@@ -195,6 +197,19 @@
     <!-- "Muted" as in opposite of vibrant. This option will forcefully convert vibrant colors to muted ones. -->
     <string name="preferences_artwork_color_muted_only">Only muted</string>
     <string name="preferences_artwork_color_vibrant_first">Prefer vibrant</string>
+    <string name="preferences_artwork_transition">Album art transition</string>
+    <string name="preferences_artwork_transition_slide">Slide</string>
+    <string name="preferences_artwork_transition_fade">Fade</string>
+    <string name="preferences_artwork_transition_slide_fade">Slide with fade</string>
+    <string name="preferences_artwork_transition_zoom_fade">Zoom fade</string>
+    <string name="preferences_artwork_transition_blur_fade">Blur fade</string>
+    <string name="preferences_artwork_transition_none">None</string>
+    <string name="preferences_artwork_motion">Album art motion</string>
+    <string name="preferences_artwork_motion_none">None</string>
+    <string name="preferences_artwork_motion_vinyl">Vinyl rotation</string>
+    <string name="preferences_artwork_motion_beat_pulse">Beat-synced pulse</string>
+    <string name="preferences_artwork_vinyl_speed">Vinyl rotation speed</string>
+    <string name="preferences_artwork_vinyl_speed_rpm">{0} RPM</string>
     <string name="preferences_audio_offloading">Audio offloading</string>
     <string name="preferences_audio_offloading_subtitle">Reduces battery usage, but may cause playback issues.</string>
     <string name="preferences_autoplay">Autoplay</string>
@@ -315,6 +330,9 @@
     <string name="preferences_pause_on_focus_loss">Pause on audio focus loss</string>
     <string name="preferences_play_on_output_device_connection">Play on headphones connection</string>
     <string name="preferences_playback">Playback</string>
+    <string name="preferences_player_artwork_shape">Fullscreen album art shape</string>
+    <string name="preferences_player_artwork_shape_square">Square</string>
+    <string name="preferences_player_artwork_shape_circle">Circle</string>
     <string name="preferences_player_screen_layout">Now playing layout</string>
     <string name="preferences_player_screen_layout_default">Default</string>
     <string name="preferences_player_screen_layout_no_queue">No queue</string>

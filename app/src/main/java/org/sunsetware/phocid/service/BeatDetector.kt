@@ -17,9 +17,7 @@ data class BeatInfo(
     val confidence: Float,
 )
 
-/**
- * Tempo ratio and start position for a beat-matched transition.
- */
+/** Tempo ratio and start position for a beat-matched transition. */
 data class BeatMatchPlan(val speed: Float, val startPositionMs: Long)
 
 /**
@@ -62,8 +60,8 @@ private fun positiveModulo(value: Float, modulus: Float): Float {
  * Lightweight tempo estimator used to beat-match crossfades.
  *
  * The onset envelope (positive spectral flux per ~12 ms hop) is autocorrelated in the 60-200 BPM
- * lag range, with a mild bias towards dance-music tempos to reduce octave errors. The beat phase
- * is the pulse-train offset that best explains the onsets at the winning period.
+ * lag range, with a mild bias towards dance-music tempos to reduce octave errors. The beat phase is
+ * the pulse-train offset that best explains the onsets at the winning period.
  *
  * This is deliberately small: it has to run in a few hundred milliseconds on a phone while music
  * plays, and a wrong estimate must be rejected rather than sound terrible. [BeatInfo.confidence] is
@@ -87,9 +85,14 @@ object BeatDetector {
      * Estimates the tempo of mono [samples]. Returns null when the signal is too short or has no
      * usable periodicity.
      */
-    fun estimate(samples: FloatArray, sampleRate: Int): BeatInfo? {
+    fun estimate(
+        samples: FloatArray,
+        sampleRate: Int,
+        minConfidence: Float = MIN_CONFIDENCE,
+        minOnsetStrength: Float = MIN_ONSET_STRENGTH,
+    ): BeatInfo? {
         if (sampleRate <= 0 || samples.size < sampleRate * MIN_SAMPLES_SECONDS) return null
-        val envelope = onsetEnvelope(resample(samples, sampleRate))
+        val envelope = onsetEnvelope(resample(samples, sampleRate), minOnsetStrength)
         val envelopeRate = ANALYSIS_RATE.toFloat() / HOP_SIZE
         val minLag = (60f * envelopeRate / MAX_BPM).roundToInt().coerceAtLeast(2)
         val maxLag = (60f * envelopeRate / MIN_BPM).roundToInt()
@@ -110,7 +113,7 @@ object BeatDetector {
             }
         }
         val confidence = (acf[bestLag] / acf0).coerceIn(0f, 1f)
-        if (confidence < MIN_CONFIDENCE) return null
+        if (confidence < minConfidence) return null
 
         // Parabolic interpolation around the peak for sub-lag BPM resolution.
         val y0 = acf[(bestLag - 1).coerceAtLeast(1)]
@@ -159,7 +162,7 @@ object BeatDetector {
         return output
     }
 
-    private fun onsetEnvelope(samples: FloatArray): FloatArray {
+    private fun onsetEnvelope(samples: FloatArray, minOnsetStrength: Float): FloatArray {
         val frameCount = (samples.size - FRAME_SIZE) / HOP_SIZE + 1
         if (frameCount < 2) return FloatArray(0)
         val hann = FloatArray(FRAME_SIZE) { 0.5f - 0.5f * cos(2 * PI * it / FRAME_SIZE).toFloat() }
@@ -193,7 +196,7 @@ object BeatDetector {
         }
         // Transient energy relative to overall spectral energy. Sustained material has almost
         // none, which is what keeps a smooth pad from looking like a beat.
-        if (fluxTotal / magnitudeTotal < MIN_ONSET_STRENGTH) return FloatArray(0)
+        if (fluxTotal / magnitudeTotal < minOnsetStrength) return FloatArray(0)
         // Remove the DC part and normalize so the confidence is comparable across tracks.
         var mean = 0.0
         for (value in onset) mean += value

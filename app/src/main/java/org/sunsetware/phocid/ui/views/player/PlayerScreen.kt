@@ -63,6 +63,7 @@ import org.sunsetware.phocid.DEFAULT_SWIPE_THRESHOLD
 import org.sunsetware.phocid.MainViewModel
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.UiManager
+import org.sunsetware.phocid.data.ArtworkMotionPreference
 import org.sunsetware.phocid.data.InvalidTrack
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.Lyrics
@@ -267,6 +268,8 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
 
     val useLyricsView by uiManager.playerScreenUseLyricsView.collectAsStateWithLifecycle()
     var hideOverlay by remember { mutableStateOf(false) }
+    var artworkAnimationsEnabled by rememberSaveable { mutableStateOf(true) }
+    val artworkAnimationsConfigured = preferences.artworkMotion != ArtworkMotionPreference.NONE
     val lyricsViewVisibility by
         animateFloatAsState(if (useLyricsView) 1f else 0f, emphasizedEnter())
     var lyricsViewAutoScroll by rememberSaveable { mutableStateOf(true) }
@@ -274,6 +277,8 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
         animateFloatAsState(if (!hideOverlay || useLyricsView) 1f else 0f, emphasizedStandard())
 
     val useCountdown by uiManager.playerScreenUseCountdown.collectAsStateWithLifecycle()
+
+    LaunchedEffect(preferences.artworkMotion) { artworkAnimationsEnabled = true }
 
     LaunchedEffect(currentTrack) { lyricsViewAutoScroll = true }
 
@@ -416,6 +421,19 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
                                 swipeThreshold =
                                     DEFAULT_SWIPE_THRESHOLD * preferences.swipeThresholdMultiplier,
                                 artworkColorPreference = preferences.artworkColorPreference,
+                                artworkShape = preferences.playerArtworkShape.shape,
+                                artworkTransition = preferences.artworkTransition,
+                                artworkMotion =
+                                    if (artworkAnimationsEnabled) preferences.artworkMotion
+                                    else ArtworkMotionPreference.NONE,
+                                vinylRotationRpm = preferences.vinylRotationRpm,
+                                isPlaying = isPlaying,
+                                containerColor = containerColor,
+                                contentColor = contentColor,
+                                overlayVisibility = overlayVisibility,
+                                animationsButtonVisible = artworkAnimationsConfigured,
+                                animationsEnabled = artworkAnimationsEnabled,
+                                currentPosition = { playerManager.currentPosition },
                                 playerState = playerState,
                                 playerScreenDragState = playerScreenDragState,
                                 dragLock = dragLock,
@@ -427,6 +445,9 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
                                 onPrevious = { playerManager.seekToPrevious() },
                                 onNext = { playerManager.seekToNext() },
                                 onToggleOverlay = { hideOverlay = !hideOverlay },
+                                onToggleAnimations = {
+                                    artworkAnimationsEnabled = !artworkAnimationsEnabled
+                                },
                             )
                         }
                         Box {

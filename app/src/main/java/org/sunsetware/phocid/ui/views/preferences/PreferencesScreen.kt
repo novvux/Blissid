@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AdsClick
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AllInbox
 import androidx.compose.material.icons.filled.Attribution
 import androidx.compose.material.icons.filled.Balance
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.filled.HourglassFull
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MotionPhotosAuto
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -156,6 +158,8 @@ import org.sunsetware.phocid.TopLevelScreen
 import org.sunsetware.phocid.UiManager
 import org.sunsetware.phocid.data.AnalysisIndex
 import org.sunsetware.phocid.data.ArtworkColorPreference
+import org.sunsetware.phocid.data.ArtworkMotionPreference
+import org.sunsetware.phocid.data.ArtworkTransitionPreference
 import org.sunsetware.phocid.data.DarkThemePreference
 import org.sunsetware.phocid.data.DataBackup
 import org.sunsetware.phocid.data.DataJson
@@ -164,6 +168,7 @@ import org.sunsetware.phocid.data.HighResArtworkPreference
 import org.sunsetware.phocid.data.LibraryIndex
 import org.sunsetware.phocid.data.ListeningHistory
 import org.sunsetware.phocid.data.LyricsDisplayPreference
+import org.sunsetware.phocid.data.PlayerArtworkShapePreference
 import org.sunsetware.phocid.data.PlayerManager
 import org.sunsetware.phocid.data.PortableRecommendations
 import org.sunsetware.phocid.data.Preferences
@@ -344,8 +349,7 @@ private class PreferencesSubscreen(private val page: Page) : TopLevelScreen() {
                             when (item) {
                                 is Item.Header -> UtilityListHeader(item.title())
                                 is Item.NonInteractive -> {
-                                    val enabled =
-                                        with(item) { preferencesScreenContext.enabled() }
+                                    val enabled = with(item) { preferencesScreenContext.enabled() }
                                     UtilityListItem(
                                         title = item.title(),
                                         subtitle =
@@ -830,6 +834,45 @@ private val NowPlaying =
                 options = PlayerScreenLayoutType.entries,
                 value = { it.playerScreenLayout },
                 onSetValue = { preferences, new -> preferences.copy(playerScreenLayout = new) },
+            ),
+            Item.SingleChoice(
+                title = { Strings[R.string.preferences_player_artwork_shape] },
+                itemName = { Strings[it.stringId] },
+                icon = Icons.Filled.ShapeLine,
+                options = PlayerArtworkShapePreference.entries,
+                value = { it.playerArtworkShape },
+                onSetValue = { preferences, new -> preferences.copy(playerArtworkShape = new) },
+            ),
+            Item.SingleChoice(
+                title = { Strings[R.string.preferences_artwork_transition] },
+                itemName = { Strings[it.stringId] },
+                icon = Icons.Filled.Swipe,
+                options = ArtworkTransitionPreference.entries,
+                value = { it.artworkTransition },
+                onSetValue = { preferences, new -> preferences.copy(artworkTransition = new) },
+            ),
+            Item.SingleChoice(
+                title = { Strings[R.string.preferences_artwork_motion] },
+                itemName = { Strings[it.stringId] },
+                icon = Icons.Filled.MotionPhotosAuto,
+                options = ArtworkMotionPreference.entries,
+                value = { it.artworkMotion },
+                onSetValue = { preferences, new -> preferences.copy(artworkMotion = new) },
+            ),
+            Item.InlineSlider(
+                title = { Strings[R.string.preferences_artwork_vinyl_speed] },
+                icon = Icons.Filled.Album,
+                numberFormatter = {
+                    Strings[R.string.preferences_artwork_vinyl_speed_rpm].icuFormat(it.roundToInt())
+                },
+                value = { it.vinylRotationRpm.toFloat() },
+                min = 2f,
+                max = 24f,
+                steps = 21,
+                enabled = { preferences.artworkMotion == ArtworkMotionPreference.VINYL },
+                onSetValue = { preferences, new ->
+                    preferences.copy(vinylRotationRpm = new.roundToInt())
+                },
             ),
             Item.Toggle(
                 title = { Strings[R.string.preferences_colored_player] },

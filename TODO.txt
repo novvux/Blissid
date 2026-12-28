@@ -17,11 +17,14 @@ First time screen because people doesn't want to open settings
 Fix lag when changing tracks with crossfade
 (DONE) Expandable recents playlist
 Effects to albumart
-Start radio from album
+Start radio from album (like https://www.youtube.com/watch?v=XudHbkauImE)
+Advanced effects to for the albumart
+Update vinyl animation
 
 *Probably* Add transcribing with Whisper (nope)
 *Probably* Add translator for lyrics
 
+*Maybe* Some type of audio visualizer
 *Maybe* Change icons for playlist
 *Maybe* Add support for skins
 *Maybe* A button to stop special playlist from updating

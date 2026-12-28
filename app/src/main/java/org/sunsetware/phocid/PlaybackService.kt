@@ -258,9 +258,9 @@ class PlaybackService : MediaLibraryService() {
     // region Initialization details
 
     /**
-     * [capturePlayerState] walks the whole play queue, so calling it synchronously for every
-     * player event can block the main thread for seconds on large queues when many events fire
-     * in quick succession (e.g. renderer retries). Coalesce bursts into one capture.
+     * [capturePlayerState] walks the whole play queue, so calling it synchronously for every player
+     * event can block the main thread for seconds on large queues when many events fire in quick
+     * succession (e.g. renderer retries). Coalesce bursts into one capture.
      */
     private fun schedulePlayerStateCapture(player: Player) {
         if (playerStateCaptureScheduled) return
@@ -435,6 +435,14 @@ class PlaybackService : MediaLibraryService() {
                 if (
                     events.containsAny(
                         Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                    )
+                ) {
+                    syncAudioSessionId(player)
+                }
+                if (
+                    events.containsAny(
+                        Player.EVENT_IS_PLAYING_CHANGED,
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
                     )
                 ) {
@@ -454,6 +462,10 @@ class PlaybackService : MediaLibraryService() {
                         }
                     }
                 }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                syncAudioSessionId(player)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -840,6 +852,16 @@ class PlaybackService : MediaLibraryService() {
     // endregion
 
     // region Utils
+
+    private fun syncAudioSessionId(player: Player) {
+        val id = player.audioSessionId
+        if (
+            id != C.AUDIO_SESSION_ID_UNSET &&
+                mediaSession?.sessionExtras?.getInt(AUDIO_SESSION_ID_KEY) != id
+        ) {
+            mediaSession?.updateSessionExtras { putInt(AUDIO_SESSION_ID_KEY, id) }
+        }
+    }
 
     private inline fun MediaSession.updateSessionExtras(crossinline action: Bundle.() -> Unit) {
         val bundle = sessionExtras.clone() as Bundle

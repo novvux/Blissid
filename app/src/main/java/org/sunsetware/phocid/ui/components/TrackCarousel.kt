@@ -1,5 +1,8 @@
 package org.sunsetware.phocid.ui.components
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,15 +24,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.sunsetware.phocid.data.ArtworkTransitionPreference
 import org.sunsetware.phocid.ui.theme.emphasizedExit
 import org.sunsetware.phocid.utils.wrap
 
@@ -69,10 +75,12 @@ inline fun <reified T> TrackCarousel(
     crossinline onPrevious: () -> Unit,
     crossinline onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    transition: ArtworkTransitionPreference = ArtworkTransitionPreference.SLIDE,
     crossinline content: @Composable (T, Int) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val dispatcher = Dispatchers.Main.limitedParallelism(1)
+    val updatedTransition by rememberUpdatedState(transition)
 
     var horizontalDragTotal by remember { mutableFloatStateOf(0f) }
 
@@ -159,7 +167,11 @@ inline fun <reified T> TrackCarousel(
                 )
 
             // TODO: make animation smooth
-            offset.animateTo(0f, emphasizedExit())
+            if (updatedTransition == ArtworkTransitionPreference.NONE) {
+                offset.snapTo(0f)
+            } else {
+                offset.animateTo(0f, emphasizedExit())
+            }
         }
     }
 
@@ -190,14 +202,24 @@ inline fun <reified T> TrackCarousel(
                                 val positionalThreshold =
                                     updatedSwipeThreshold.roundToPx().coerceAtMost(size.width / 2)
                                 try {
+                                    val settle: (Float) -> Unit = { target ->
+                                        coroutineScope.launch {
+                                            if (
+                                                updatedTransition ==
+                                                    ArtworkTransitionPreference.NONE
+                                            )
+                                                offset.snapTo(target)
+                                            else offset.animateTo(target)
+                                        }
+                                    }
                                     if (horizontalDragTotal >= positionalThreshold) {
-                                        coroutineScope.launch { offset.animateTo(1f) }
+                                        settle(1f)
                                         onPrevious()
                                     } else if (horizontalDragTotal <= -positionalThreshold) {
-                                        coroutineScope.launch { offset.animateTo(-1f) }
+                                        settle(-1f)
                                         onNext()
                                     } else {
-                                        coroutineScope.launch { offset.animateTo(0f) }
+                                        settle(0f)
                                     }
                                 } finally {
                                     horizontalDragTotal = 0f
@@ -218,8 +240,7 @@ inline fun <reified T> TrackCarousel(
         if (stateBatch.count > 0) {
             key(stateBatch.currentIndex) {
                 Box(
-                    modifier =
-                        Modifier.graphicsLayer { translationX = (0 + offset.value) * size.width },
+                    modifier = Modifier.trackCarouselSlot(0f, { offset.value }, transition),
                 ) {
                     content(stateBatch.state, stateBatch.currentIndex)
                 }
@@ -229,9 +250,7 @@ inline fun <reified T> TrackCarousel(
                     key(stateBatch.previousIndex!!) {
                         Box(
                             modifier =
-                                Modifier.graphicsLayer {
-                                    translationX = (-1 + offset.value) * size.width
-                                },
+                                Modifier.trackCarouselSlot(-1f, { offset.value }, transition),
                         ) {
                             content(stateBatch.state, stateBatch.previousIndex!!)
                         }
@@ -240,10 +259,7 @@ inline fun <reified T> TrackCarousel(
                 if (stateBatch.nextIndex != null) {
                     key(stateBatch.nextIndex!!) {
                         Box(
-                            modifier =
-                                Modifier.graphicsLayer {
-                                    translationX = (1 + offset.value) * size.width
-                                },
+                            modifier = Modifier.trackCarouselSlot(1f, { offset.value }, transition),
                         ) {
                             content(stateBatch.state, stateBatch.nextIndex!!)
                         }
@@ -253,15 +269,55 @@ inline fun <reified T> TrackCarousel(
                 key(stateBatch.lastIndex) {
                     Box(
                         modifier =
-                            Modifier.graphicsLayer {
-                                translationX =
-                                    (lastNonadjacentDirection + offset.value) * size.width
-                            },
+                            Modifier.trackCarouselSlot(
+                                lastNonadjacentDirection.toFloat(),
+                                { offset.value },
+                                transition,
+                            ),
                     ) {
                         content(stateBatch.state, stateBatch.lastIndex)
                     }
                 }
             }
         }
+    }
+}
+
+@PublishedApi
+internal fun Modifier.trackCarouselSlot(
+    slot: Float,
+    offset: () -> Float,
+    transition: ArtworkTransitionPreference,
+): Modifier = graphicsLayer {
+    val position = slot + offset()
+    val progress = (1f - abs(position)).coerceIn(0f, 1f)
+    when (transition) {
+        ArtworkTransitionPreference.SLIDE,
+        ArtworkTransitionPreference.SLIDE_FADE -> {
+            translationX = position * size.width
+            if (transition == ArtworkTransitionPreference.SLIDE_FADE) alpha = progress
+        }
+        ArtworkTransitionPreference.FADE -> alpha = progress
+        ArtworkTransitionPreference.ZOOM_FADE -> {
+            alpha = progress
+            val scale = 0.88f + 0.12f * progress
+            scaleX = scale
+            scaleY = scale
+        }
+        ArtworkTransitionPreference.BLUR_FADE -> {
+            alpha = progress
+            val scale = 0.92f + 0.08f * progress
+            scaleX = scale
+            scaleY = scale
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val radius = (1f - progress) * 24f * density
+                renderEffect =
+                    if (radius > 0.5f)
+                        RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                            .asComposeRenderEffect()
+                    else null
+            }
+        }
+        ArtworkTransitionPreference.NONE -> translationX = position * size.width
     }
 }

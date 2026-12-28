@@ -12,9 +12,14 @@ import com.ibm.icu.text.RuleBasedCollator
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.PI
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import org.sunsetware.phocid.R
 import org.sunsetware.phocid.globals.SystemLocale
 import org.sunsetware.phocid.service.NotificationButton
@@ -62,8 +67,8 @@ data class Preferences(
     val recommendationUcbEnabled: Boolean = false,
     val recommendationMoodPlaylistsEnabled: Boolean = false,
     /**
-     * Whether "not interested" tracks and banned artists are excluded from recommendations. Off
-     * by default: a local library usually contains only music the user already likes.
+     * Whether "not interested" tracks and banned artists are excluded from recommendations. Off by
+     * default: a local library usually contains only music the user already likes.
      */
     val recommendationFeedbackEnabled: Boolean = false,
     val dailyMixEnabled: Boolean = true,
@@ -93,6 +98,10 @@ data class Preferences(
     val sortingLocaleLanguageTag: String? = null,
     // Now playing
     val playerScreenLayout: PlayerScreenLayoutType = PlayerScreenLayoutType.DEFAULT,
+    val playerArtworkShape: PlayerArtworkShapePreference = PlayerArtworkShapePreference.SQUARE,
+    val artworkTransition: ArtworkTransitionPreference = ArtworkTransitionPreference.SLIDE,
+    val artworkMotion: ArtworkMotionPreference = ArtworkMotionPreference.NONE,
+    val vinylRotationRpm: Int = 8,
     /** Use artwork color as theme color */
     val coloredPlayer: Boolean = true,
     val colorfulPlayerBackground: Boolean = true,
@@ -297,6 +306,46 @@ enum class ShapePreference(val stringId: Int, val artworkShape: Shape, val cardS
         RoundedCornerShape(12.dp),
     ),
     CIRCLE(R.string.preferences_shape_circle, CircleShape, RoundedCornerShape(12.dp)),
+}
+
+/** Shape of the fullscreen player artwork, separate from the library/card shape. */
+@Serializable
+enum class PlayerArtworkShapePreference(val stringId: Int, val shape: Shape) {
+    SQUARE(R.string.preferences_player_artwork_shape_square, RoundedCornerShape(0.dp)),
+    CIRCLE(R.string.preferences_player_artwork_shape_circle, CircleShape),
+}
+
+@Serializable
+enum class ArtworkTransitionPreference(val stringId: Int) {
+    SLIDE(R.string.preferences_artwork_transition_slide),
+    FADE(R.string.preferences_artwork_transition_fade),
+    SLIDE_FADE(R.string.preferences_artwork_transition_slide_fade),
+    ZOOM_FADE(R.string.preferences_artwork_transition_zoom_fade),
+    BLUR_FADE(R.string.preferences_artwork_transition_blur_fade),
+    NONE(R.string.preferences_artwork_transition_none),
+}
+
+@Serializable(with = ArtworkMotionPreferenceSerializer::class)
+enum class ArtworkMotionPreference(val stringId: Int) {
+    NONE(R.string.preferences_artwork_motion_none),
+    VINYL(R.string.preferences_artwork_motion_vinyl),
+    BEAT_PULSE(R.string.preferences_artwork_motion_beat_pulse),
+}
+
+/** Maps removed motion values (e.g. the old KEN_BURNS option) to [ArtworkMotionPreference.NONE]. */
+object ArtworkMotionPreferenceSerializer : KSerializer<ArtworkMotionPreference> {
+    override val descriptor =
+        PrimitiveSerialDescriptor("ArtworkMotionPreference", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ArtworkMotionPreference) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): ArtworkMotionPreference {
+        val name = decoder.decodeString()
+        return ArtworkMotionPreference.entries.firstOrNull { it.name == name }
+            ?: ArtworkMotionPreference.NONE
+    }
 }
 
 @Stable
