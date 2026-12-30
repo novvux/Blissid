@@ -18,7 +18,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.blissid"
+        applicationId = "com.novvux.blissid"
         minSdk = 30
         targetSdk = 37
         versionCode = 20261222

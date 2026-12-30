@@ -20,6 +20,9 @@ Effects to albumart
 Start radio from album (like https://www.youtube.com/watch?v=XudHbkauImE)
 Advanced effects to for the albumart
 Update vinyl animation
+Clean dead code
+Update app id
+Check if user can break special playlists via standard tools
 
 *Probably* Add transcribing with Whisper (nope)
 *Probably* Add translator for lyrics
