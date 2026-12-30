@@ -281,7 +281,7 @@ routes, providers and services:
 - bliss analysis, recommendations, daily/mood mixes and insight screens;
 - CBOR document viewer/editor, player bridge, journal repair and undo store;
 - LAN/WebDAV server, mDNS discovery, player-data sync and transfer screens;
-- metadata editing of player files and anything that writes to `com.blissid`;
+- metadata editing of player files and anything that writes to `com.novvux.blissid`;
 - unimplemented SMB/SFTP source models.
 
 Spotify/Apple Music are not used for acquisition. Only yt-dlp downloads audio;

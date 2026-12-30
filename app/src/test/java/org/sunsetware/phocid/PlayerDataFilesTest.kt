@@ -28,7 +28,7 @@ class PlayerDataFilesTest {
                 "preferences/../playlists",
                 "preferences/playlists",
                 "preferences\\playlists",
-                "/data/data/com.blissid/files/preferences",
+                "/data/data/com.novvux.blissid/files/preferences",
                 "image_cache",
                 "analysis",
                 "unknown",

@@ -79,7 +79,7 @@ The only comparable one I know is https://github.com/MrDemonc/Lune[MrDemonc/Lune
 
 == Reporting a crash
 
-A crash report should have been saved to `Android/data/com.blissid/files/crash.txt` in your external storage.
+A crash report should have been saved to `Android/data/com.novvux.blissid/files/crash.txt` in your external storage.
 Please https://github.com/novvux/blissid/issues[create an issue] with the report attached.
 
 NOTE: Depending on your system, you might need to connect your phone to a computer to see this file.

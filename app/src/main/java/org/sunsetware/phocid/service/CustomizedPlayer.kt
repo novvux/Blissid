@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioOffloadSupportProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.MediaSource
 import org.sunsetware.phocid.data.getUnshuffledIndex
 import org.sunsetware.phocid.data.setUnshuffledIndex
 import org.sunsetware.phocid.utils.Random
@@ -141,6 +142,7 @@ fun CustomizedPlayer(
     context: Context,
     maxSeekToPreviousPositionMs: Long,
     offloadFallback: AudioOffloadFallback,
+    mediaSourceFactory: MediaSource.Factory,
 ): CustomizedPlayer {
     val renderersFactory =
         object : DefaultRenderersFactory(context) {
@@ -180,6 +182,7 @@ fun CustomizedPlayer(
 
     return ExoPlayer.Builder(context)
         .setRenderersFactory(renderersFactory)
+        .setMediaSourceFactory(mediaSourceFactory)
         .setMaxSeekToPreviousPositionMs(maxSeekToPreviousPositionMs)
         .setAudioAttributes(
             AudioAttributes.Builder()

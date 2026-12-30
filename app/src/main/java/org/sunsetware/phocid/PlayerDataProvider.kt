@@ -11,6 +11,9 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Allowlist for the documents exposed by [PlayerDataProvider].
@@ -141,6 +144,7 @@ class PlayerDataProvider : ContentProvider() {
         return ParcelFileDescriptor.open(file, flags)
     }
 
+    @Synchronized
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
         return when (method) {
@@ -168,10 +172,15 @@ class PlayerDataProvider : ContentProvider() {
                 val source = File(filesDir(context), from!!)
                 val target = File(filesDir(context), to!!)
                 if (!source.isFile) throw FileNotFoundException("Missing: $from")
-                if (target.exists() && !target.delete()) {
-                    throw IllegalStateException("Cannot replace: $to")
+                try {
+                    Files.move(
+                        source.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (ex: IOException) {
+                    throw IllegalStateException("Rename failed: $from -> $to", ex)
                 }
-                if (!source.renameTo(target)) throw IllegalStateException("Rename failed")
                 null
             }
             "delete" -> {

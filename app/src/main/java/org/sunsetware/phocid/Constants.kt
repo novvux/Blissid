@@ -35,9 +35,9 @@ const val AUDIO_SESSION_ID_KEY = "audioSessionId"
 
 const val ROOT_MEDIA_ID = "root"
 
-const val SHORTCUT_CONTINUE = "com.blissid.CONTINUE"
-const val SHORTCUT_SHUFFLE = "com.blissid.SHUFFLE"
-const val SHORTCUT_PLAYLIST = "com.blissid.PLAYLIST"
+const val SHORTCUT_CONTINUE = "com.novvux.blissid.CONTINUE"
+const val SHORTCUT_SHUFFLE = "com.novvux.blissid.SHUFFLE"
+const val SHORTCUT_PLAYLIST = "com.novvux.blissid.PLAYLIST"
 const val SHORTCUT_PLAYLIST_EXTRA_KEY = "playlist"
 
 val NOTIFICATION_PERMISSION =

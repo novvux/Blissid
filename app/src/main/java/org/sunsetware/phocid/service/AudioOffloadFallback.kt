@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -19,12 +20,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * sink also consults [isDisabled] synchronously when it reconfigures after a failure.
  */
 class AudioOffloadFallback {
+    private val disabled = AtomicBoolean(false)
     private val failures = AtomicInteger(0)
     private val supportCache = ConcurrentHashMap<SupportKey, AudioOffloadSupport>()
 
-    @Volatile
-    var isDisabled: Boolean = false
-        private set
+    val isDisabled: Boolean
+        get() = disabled.get()
 
     val failureCount: Int
         get() = failures.get()
@@ -52,8 +53,7 @@ class AudioOffloadFallback {
 
     /** Marks offload as failed. Returns true if this was the first failure. */
     fun onFailure(): Boolean {
-        if (isDisabled) return false
-        isDisabled = true
+        if (!disabled.compareAndSet(false, true)) return false
         failures.incrementAndGet()
         return true
     }

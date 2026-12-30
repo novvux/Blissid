@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -39,30 +40,64 @@ data class PlayerState(
 
 @Immutable data class PlayerTransientState(val version: Long = -1, val isPlaying: Boolean = false)
 
-/** This method should work even if values of [UNSHUFFLED_INDEX_KEY] are discontinuous. */
-fun Player.capturePlayerState(): PlayerState {
-    val count = mediaItemCount
-    val actualPlayQueue = ArrayList<Long>(count)
-    val unshuffledPlayQueue =
-        if (shuffleModeEnabled) ArrayList<Pair<Int, Int>>(count) else null
-    for (index in 0..<count) {
-        val mediaItem = getMediaItemAt(index)
-        actualPlayQueue.add(mediaItem.mediaId.toLong())
-        if (unshuffledPlayQueue != null) {
-            mediaItem.getUnshuffledIndex()?.let { unshuffledPlayQueue.add(index to it) }
-        }
-    }
-    return PlayerState(
-        unshuffledPlayQueue?.sortedBy { it.second }?.map { it.first },
-        actualPlayQueue,
-        currentMediaItemIndex,
-        if (isPlaying) 0 else currentPosition,
-        shuffleModeEnabled,
-        repeatMode,
-        playbackParameters.speed,
-        playbackParameters.pitch,
+/**
+ * Captures the main-thread-owned player fields plus the immutable [Timeline] reference, so the
+ * O(queue length) timeline walk in [PlayerStateSnapshot.resolve] can run off the main thread.
+ */
+fun Player.capturePlayerStateSnapshot(): PlayerStateSnapshot {
+    return PlayerStateSnapshot(
+        timeline = currentTimeline,
+        currentMediaItemIndex = currentMediaItemIndex,
+        currentPosition = if (isPlaying) 0 else currentPosition,
+        shuffleModeEnabled = shuffleModeEnabled,
+        repeatMode = repeatMode,
+        speed = playbackParameters.speed,
+        pitch = playbackParameters.pitch,
     )
 }
+
+/**
+ * A main-thread snapshot of the player state. [resolve] only reads the immutable [Timeline], so it
+ * is safe to call from a background thread. This method should work even if values of
+ * [UNSHUFFLED_INDEX_KEY] are discontinuous.
+ */
+class PlayerStateSnapshot(
+    private val timeline: Timeline,
+    private val currentMediaItemIndex: Int,
+    private val currentPosition: Long,
+    private val shuffleModeEnabled: Boolean,
+    private val repeatMode: Int,
+    private val speed: Float,
+    private val pitch: Float,
+) {
+    fun resolve(): PlayerState {
+        val count = timeline.windowCount
+        val window = Timeline.Window()
+        val actualPlayQueue = ArrayList<Long>(count)
+        val unshuffledPlayQueue =
+            if (shuffleModeEnabled) ArrayList<Pair<Int, Int>>(count) else null
+        for (index in 0..<count) {
+            val mediaItem = timeline.getWindow(index, window).mediaItem
+            actualPlayQueue.add(mediaItem.mediaId.toLong())
+            if (unshuffledPlayQueue != null) {
+                mediaItem.getUnshuffledIndex()?.let { unshuffledPlayQueue.add(index to it) }
+            }
+        }
+        return PlayerState(
+            unshuffledPlayQueue?.sortedBy { it.second }?.map { it.first },
+            actualPlayQueue,
+            currentMediaItemIndex,
+            currentPosition,
+            shuffleModeEnabled,
+            repeatMode,
+            speed,
+            pitch,
+        )
+    }
+}
+
+/** This method should work even if values of [UNSHUFFLED_INDEX_KEY] are discontinuous. */
+fun Player.capturePlayerState(): PlayerState = capturePlayerStateSnapshot().resolve()
 
 fun Player.restorePlayerState(state: PlayerState, unfilteredTrackIndex: UnfilteredTrackIndex) {
     // Shuffle must be set before items or items will be shuffled again

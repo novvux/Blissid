@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 /// Android Storage Access Framework tree access, implemented in the
 /// companion's MainActivity. The tree URI is persisted by the Android side.
 class SafFolderChannel {
-  static const channel = MethodChannel('com.blissid.companion/saf');
+  static const channel = MethodChannel('com.novvux.blissid.companion/saf');
 
   Future<String?> pickDirectory() =>
       channel.invokeMethod<String>('pickDirectory');

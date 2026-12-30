@@ -507,7 +507,15 @@ class MainAppWidget : GlanceAppWidget() {
             SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
         controllerFuture.addListener(
-            { action(controllerFuture.get()) },
+            {
+                try {
+                    action(controllerFuture.get())
+                } catch (ex: Exception) {
+                    android.util.Log.w("Phocid", "Widget controller unavailable", ex)
+                } finally {
+                    MediaController.releaseFuture(controllerFuture)
+                }
+            },
             MoreExecutors.directExecutor(),
         )
     }

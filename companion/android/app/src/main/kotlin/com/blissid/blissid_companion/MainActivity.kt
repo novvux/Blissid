@@ -39,7 +39,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.blissid.companion/saf")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.novvux.blissid.companion/saf")
             .setMethodCallHandler { call, result -> handleSaf(call, result) }
     }
 

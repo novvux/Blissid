@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Granted only when the player provider is present and both APKs are
          signed with the same certificate. -->
-    <uses-permission android:name="com.blissid.permission.ACCESS_PLAYER_DATA" />
+    <uses-permission android:name="com.novvux.blissid.permission.ACCESS_PLAYER_DATA" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission
@@ -40,6 +40,6 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
-        <provider android:authorities="com.blissid.provider" />
+        <provider android:authorities="com.novvux.blissid.provider" />
     </queries>
 </manifest>

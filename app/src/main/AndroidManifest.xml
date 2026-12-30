@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <permission
-        android:name="com.blissid.permission.ACCESS_PLAYER_DATA"
+        android:name="${applicationId}.permission.ACCESS_PLAYER_DATA"
         android:protectionLevel="signature"
         android:label="Blissid player data access" />
 
@@ -49,8 +49,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
-                <action android:name="com.blissid.CONTINUE" />
-                <action android:name="com.blissid.SHUFFLE" />
+                <action android:name="${applicationId}.CONTINUE" />
+                <action android:name="${applicationId}.SHUFFLE" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -111,9 +111,9 @@
 
         <provider
             android:name=".PlayerDataProvider"
-            android:authorities="com.blissid.provider"
+            android:authorities="${applicationId}.provider"
             android:exported="true"
-            android:permission="com.blissid.permission.ACCESS_PLAYER_DATA"
+            android:permission="${applicationId}.permission.ACCESS_PLAYER_DATA"
             android:process=":bridge"
             android:grantUriPermissions="false" />
 

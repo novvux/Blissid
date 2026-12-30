@@ -7,7 +7,7 @@
 #   util/measure_playback.sh trace <label> <seconds>
 #
 # Works while the phone is USB-connected to the PC:
-#  * CPU time comes from /proc/<pid>/stat for com.blissid and media.swcodec, so it
+#  * CPU time comes from /proc/<pid>/stat for com.novvux.blissid and media.swcodec, so it
 #    does not depend on battery state.
 #  * For batterystats only, the script temporarily runs `dumpsys battery unplug`
 #    and restores with `dumpsys battery reset` on exit (set NO_FAKE_UNPLUG=1 to
@@ -17,8 +17,8 @@
 # Output goes to ./.measure/<label>-<timestamp>/.
 set -euo pipefail
 
-PKG=com.blissid
-ACT=com.blissid/org.sunsetware.phocid.MainActivity
+PKG=com.novvux.blissid
+ACT=com.novvux.blissid/org.sunsetware.phocid.MainActivity
 OUT_DIR="${OUT_DIR:-$PWD/.measure}"
 SERIAL="${SERIAL:-}"
 NO_FAKE_UNPLUG="${NO_FAKE_UNPLUG:-0}"
@@ -116,7 +116,7 @@ analysis_log_count() {
 
 start_playback() {
   sh_ logcat -c >/dev/null 2>&1 || true
-  sh_ am start -n "$ACT" -a com.blissid.CONTINUE >/dev/null 2>&1 || true
+  sh_ am start -n "$ACT" -a com.novvux.blissid.CONTINUE >/dev/null 2>&1 || true
   sleep 5
   sh_ input keyevent 223 >/dev/null 2>&1 || true   # KEYCODE_SLEEP
   sleep 2

@@ -23,14 +23,17 @@ class PlayerDataProviderTest {
     private lateinit var context: Context
     private lateinit var provider: PlayerDataProvider
 
-    private fun uri(name: String): Uri = Uri.parse("content://com.blissid.provider/files/$name")
+    private fun uri(name: String): Uri = Uri.parse("content://com.novvux.blissid.provider/files/$name")
 
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         context.filesDir.listFiles()?.forEach { it.delete() }
         provider =
-            Robolectric.setupContentProvider(PlayerDataProvider::class.java, "com.blissid.provider")
+            Robolectric.setupContentProvider(
+                PlayerDataProvider::class.java,
+                "com.novvux.blissid.provider",
+            )
         setProcesses()
     }
 

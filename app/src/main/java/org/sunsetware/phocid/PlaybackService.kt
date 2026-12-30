@@ -36,6 +36,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,7 +56,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.sunsetware.phocid.data.DefaultShuffleMode
-import org.sunsetware.phocid.data.capturePlayerState
+import org.sunsetware.phocid.data.RealizedPlaylist
+import org.sunsetware.phocid.data.capturePlayerStateSnapshot
 import org.sunsetware.phocid.data.captureTransientState
 import org.sunsetware.phocid.data.effectiveListeningHistory
 import org.sunsetware.phocid.data.effectiveRecommendationFeedbackEnabled
@@ -75,6 +77,8 @@ import org.sunsetware.phocid.service.AudioOffloadFallback
 import org.sunsetware.phocid.service.CrossfadeController
 import org.sunsetware.phocid.service.CustomizedBitmapLoader
 import org.sunsetware.phocid.service.CustomizedPlayer
+import org.sunsetware.phocid.service.NotificationButton
+import org.sunsetware.phocid.service.PlaybackCache
 import org.sunsetware.phocid.utils.Random
 
 private data class PlaybackPreferences(
@@ -99,6 +103,7 @@ class PlaybackService : MediaLibraryService() {
     private val mainScope = MainScope()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var playerStateCaptureScheduled = false
+    private var playerStateCaptureJob: Job? = null
     private val timerMutex = Mutex()
     @Volatile private var timerTarget = -1L
     @Volatile private var timerJob = null as Job?
@@ -109,6 +114,8 @@ class PlaybackService : MediaLibraryService() {
     private var autoplayJob: Job? = null
     private val offloadFallback = AudioOffloadFallback.processWide
     private var appliedOffloadPreferences: AudioOffloadPreferences? = null
+    private lateinit var playbackCache: PlaybackCache
+    private var bitmapLoader: CustomizedBitmapLoader? = null
     private lateinit var crossfade: CrossfadeController
     @Volatile private var offloadedPlaybackActive = false
     @Volatile private var offloadRecoveryAttempted = false
@@ -125,15 +132,19 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         runBlocking { GlobalData.initialized.await() }
 
+        playbackCache = PlaybackCache(this)
+        val mediaSourceFactory = playbackCache.mediaSourceFactory(this)
         val player =
             CustomizedPlayer(
                 this,
                 GlobalData.preferences.value.previousButtonRestartsCurrentTrack
                     .maxSeekToPreviousPositionMs,
                 offloadFallback,
+                mediaSourceFactory,
             )
 
-        crossfade = CrossfadeController(this, player.inner, player.audioAttributes)
+        crossfade =
+            CrossfadeController(this, player.inner, player.audioAttributes, mediaSourceFactory)
         crossfade.setDurationMs(
             GlobalData.preferences.value.crossfadeDurationSeconds * 1000L,
         )
@@ -201,6 +212,7 @@ class PlaybackService : MediaLibraryService() {
                 .collect()
         }
 
+        bitmapLoader = CustomizedBitmapLoader(this)
         mediaSession =
             MediaLibrarySession.Builder(
                     this,
@@ -215,7 +227,7 @@ class PlaybackService : MediaLibraryService() {
                         PendingIntent.FLAG_IMMUTABLE,
                     ),
                 )
-                .setBitmapLoader(CustomizedBitmapLoader(this))
+                .setBitmapLoader(bitmapLoader!!)
                 .setSessionExtras(
                     Bundle().apply { putInt(AUDIO_SESSION_ID_KEY, player.inner.audioSessionId) },
                 )
@@ -229,7 +241,7 @@ class PlaybackService : MediaLibraryService() {
                     preferences.notificationButtons to playlists
                 }
                 .distinctUntilChanged()
-                .onEach { mediaSession?.setMediaButtonPreferences(commandButtons(player)) }
+                .onEach { updateMediaButtonPreferences(player) }
                 .collect()
         }
     }
@@ -251,6 +263,9 @@ class PlaybackService : MediaLibraryService() {
             release()
             mediaSession = null
         }
+        bitmapLoader?.close()
+        bitmapLoader = null
+        if (::playbackCache.isInitialized) playbackCache.close()
         mainScope.cancel()
         super.onDestroy()
     }
@@ -268,7 +283,14 @@ class PlaybackService : MediaLibraryService() {
         mainHandler.postDelayed(
             {
                 playerStateCaptureScheduled = false
-                GlobalData.playerState.update { player.capturePlayerState() }
+                val snapshot = player.capturePlayerStateSnapshot()
+                playerStateCaptureJob?.cancel()
+                playerStateCaptureJob =
+                    mainScope.launch {
+                        val state =
+                            withContext(Dispatchers.Default) { snapshot.resolve() }
+                        GlobalData.playerState.update { state }
+                    }
             },
             100,
         )
@@ -418,7 +440,7 @@ class PlaybackService : MediaLibraryService() {
                         Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
                     )
                 ) {
-                    mediaSession?.setMediaButtonPreferences(commandButtons(player))
+                    updateMediaButtonPreferences(player)
                 }
 
                 if (
@@ -441,10 +463,11 @@ class PlaybackService : MediaLibraryService() {
                     syncAudioSessionId(player)
                 }
                 if (
-                    events.containsAny(
-                        Player.EVENT_IS_PLAYING_CHANGED,
-                        Player.EVENT_MEDIA_ITEM_TRANSITION,
-                    )
+                    timerTarget >= 0 &&
+                        events.containsAny(
+                            Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        )
                 ) {
                     mainScope.launch {
                         timerMutex.withLock {
@@ -471,7 +494,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // onEvent won't trigger for this...
                 schedulePlayerStateCapture(player)
-                mediaSession?.setMediaButtonPreferences(commandButtons(player))
+                updateMediaButtonPreferences(player)
             }
 
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -764,14 +787,43 @@ class PlaybackService : MediaLibraryService() {
             EXTERNAL_FAVORITE_COMMAND to ::onExternalFavorite,
         )
 
-    private fun commandButtons(player: Player): List<CommandButton> {
-        return GlobalData.preferences.value.notificationButtons.map {
-            it.build(
-                player,
-                GlobalData.libraryIndex.value.tracks[
-                        player.currentMediaItem?.mediaId?.toLongOrNull()]
-                    ?.let { GlobalData.playlistManager.playlists.value.isFavorite(it) } == true,
+    private data class CommandButtonsCacheKey(
+        val trackId: Long?,
+        val repeatMode: Int,
+        val shuffleModeEnabled: Boolean,
+        val notificationButtons: List<NotificationButton>,
+        val playlists: Map<UUID, RealizedPlaylist>,
+    )
+
+    private var lastCommandButtonsKey: CommandButtonsCacheKey? = null
+
+    /**
+     * Avoids rebuilding notification buttons and doing a full favorites scan on every timeline
+     * event (including crossfade handoffs) when the current track and button settings are unchanged.
+     */
+    private fun updateMediaButtonPreferences(player: Player) {
+        val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val key =
+            CommandButtonsCacheKey(
+                trackId,
+                player.repeatMode,
+                player.shuffleModeEnabled,
+                GlobalData.preferences.value.notificationButtons,
+                GlobalData.playlistManager.playlists.value,
             )
+        if (key == lastCommandButtonsKey) return
+        lastCommandButtonsKey = key
+        mediaSession?.setMediaButtonPreferences(commandButtons(player))
+    }
+
+    private fun commandButtons(player: Player): List<CommandButton> {
+        val trackId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val isFavorite =
+            GlobalData.libraryIndex.value.tracks[trackId]?.let {
+                GlobalData.playlistManager.playlists.value.isFavorite(it)
+            } == true
+        return GlobalData.preferences.value.notificationButtons.map {
+            it.build(player, isFavorite)
         }
     }
 

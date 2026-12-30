@@ -23,10 +23,11 @@ import org.sunsetware.phocid.data.toArtworkModel
 import org.sunsetware.phocid.globals.GlobalData
 
 @UnstableApi
-class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
-    private val listeningExecutorService =
-        MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
-    private val imageLoader = SingletonImageLoader.get(context)
+class CustomizedBitmapLoader(context: Context) : BitmapLoader, AutoCloseable {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor()
+    private val listeningExecutorService = MoreExecutors.listeningDecorator(executor)
+    private val imageLoader = SingletonImageLoader.get(appContext)
 
     override fun supportsMimeType(mimeType: String): Boolean = true
 
@@ -34,7 +35,7 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
         return listeningExecutorService.submit<Bitmap> {
             runBlocking {
                 val request =
-                    ImageRequest.Builder(context)
+                    ImageRequest.Builder(appContext)
                         .data(data)
                         .size(512, 512)
                         .allowHardware(false)
@@ -49,7 +50,7 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
         return listeningExecutorService.submit<Bitmap> {
             runBlocking {
                 val request =
-                    ImageRequest.Builder(context)
+                    ImageRequest.Builder(appContext)
                         .data(uri)
                         .size(512, 512)
                         .allowHardware(false)
@@ -84,7 +85,7 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
                         }
 
                 val request =
-                    ImageRequest.Builder(context)
+                    ImageRequest.Builder(appContext)
                         .data(model)
                         .size(512, 512)
                         .allowHardware(false)
@@ -94,5 +95,9 @@ class CustomizedBitmapLoader(private val context: Context) : BitmapLoader {
                     ?: throw Exception("No artwork found")
             }
         }
+    }
+
+    override fun close() {
+        executor.shutdownNow()
     }
 }

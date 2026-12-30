@@ -32,24 +32,33 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
     private var inputChannelCount = 2
     private var inputPcmEncoding = AudioFormat.ENCODING_PCM_16BIT
 
-    fun decode(uri: Uri, windows: List<AnalysisWindow>): MonoAudioSamples? {
-        return decodeWith("$uri", windows) { it.setDataSource(context, uri, null) }
+    fun decode(
+        uri: Uri,
+        windows: List<AnalysisWindow>,
+        isActive: () -> Boolean = { true },
+    ): MonoAudioSamples? {
+        return decodeWith("$uri", windows, isActive) { it.setDataSource(context, uri, null) }
     }
 
     /** Decodes the requested [windows] from a regular file into consecutive mono samples. */
-    fun decodeFile(path: String, windows: List<AnalysisWindow>): MonoAudioSamples? {
-        return decodeWith(path, windows) { it.setDataSource(path) }
+    fun decodeFile(
+        path: String,
+        windows: List<AnalysisWindow>,
+        isActive: () -> Boolean = { true },
+    ): MonoAudioSamples? {
+        return decodeWith(path, windows, isActive) { it.setDataSource(path) }
     }
 
     private fun decodeWith(
         label: String,
         windows: List<AnalysisWindow>,
+        isActive: () -> Boolean,
         open: (MediaExtractor) -> Unit,
     ): MonoAudioSamples? {
         if (windows.isEmpty()) return null
         return try {
             open(extractor)
-            val result = decodeAttempt(label, windows)
+            val result = decodeAttempt(label, windows, isActive)
             val needsFallback =
                 result == null ||
                     (windows.any { it.startMs > 0L } &&
@@ -65,6 +74,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                 decodeAttempt(
                     label,
                     listOf(AnalysisWindow(0L, windows.sumOf { it.durationMs })),
+                    isActive,
                 )
             }
         } catch (ex: Exception) {
@@ -73,7 +83,11 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         }
     }
 
-    private fun decodeAttempt(label: String, windows: List<AnalysisWindow>): MonoAudioSamples? {
+    private fun decodeAttempt(
+        label: String,
+        windows: List<AnalysisWindow>,
+        isActive: () -> Boolean,
+    ): MonoAudioSamples? {
         val format =
             selectAudioTrack()
                 ?: run {
@@ -92,7 +106,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
             format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         return try {
             prepareCodec(format, mime)
-            decodeLoop(windows)
+            decodeLoop(windows, isActive)
         } catch (ex: Exception) {
             Log.e("Phocid", "MediaCodec failed for $label", ex)
             null
@@ -129,7 +143,10 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         return null
     }
 
-    private fun decodeLoop(windows: List<AnalysisWindow>): MonoAudioSamples? {
+    private fun decodeLoop(
+        windows: List<AnalysisWindow>,
+        isActive: () -> Boolean,
+    ): MonoAudioSamples? {
         val codec = codec!!
         var samples = FloatArray(INITIAL_SAMPLE_CAPACITY)
         var totalFrames = 0
@@ -145,6 +162,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         if (sortedWindows.isEmpty()) return null
 
         for ((windowIndex, window) in sortedWindows.withIndex()) {
+            if (!isActive()) return null
             val startUs = window.startMs * 1000L
             val endUs = (window.startMs + window.durationMs) * 1000L
             if (startUs > 0L || windowIndex > 0) {
@@ -164,6 +182,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
             if (sampleRate > 0) targetFrames = (window.durationMs * sampleRate / 1000L).toInt()
 
             while (!outputEos) {
+                if (!isActive()) return null
                 if (System.nanoTime() - windowStartNs > timeoutNs) {
                     // Platform decoders occasionally wedge on a track. Fail fast and let the caller
                     // fall back to the native decoder instead of stalling all analysis workers.
