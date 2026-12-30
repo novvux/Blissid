@@ -96,16 +96,24 @@ class PlayerStateSnapshot(
     }
 }
 
-/** This method should work even if values of [UNSHUFFLED_INDEX_KEY] are discontinuous. */
-fun Player.capturePlayerState(): PlayerState = capturePlayerStateSnapshot().resolve()
-
 fun Player.restorePlayerState(state: PlayerState, unfilteredTrackIndex: UnfilteredTrackIndex) {
     // Shuffle must be set before items or items will be shuffled again
     shuffleModeEnabled = state.shuffle
+    val unshuffledIndices =
+        state.unshuffledPlayQueueMapping?.let { mapping ->
+            // Invert the (actualIndex -> unshuffledIndex) mapping once instead of doing an O(n)
+            // indexOf lookup per queue item.
+            val inverse = IntArray(state.actualPlayQueue.size) { -1 }
+            for (unshuffledIndex in mapping.indices) {
+                val actualIndex = mapping[unshuffledIndex]
+                if (actualIndex in inverse.indices) inverse[actualIndex] = unshuffledIndex
+            }
+            inverse
+        }
     setMediaItems(
         state.actualPlayQueue.mapIndexedNotNull { index, id ->
             unfilteredTrackIndex.tracks[id]?.getMediaItem(
-                state.unshuffledPlayQueueMapping?.indexOf(index),
+                unshuffledIndices?.getOrNull(index)?.takeIf { it >= 0 },
             )
         },
     )

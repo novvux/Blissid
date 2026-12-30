@@ -37,7 +37,6 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.UUID
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -49,11 +48,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.sunsetware.phocid.data.DefaultShuffleMode
 import org.sunsetware.phocid.data.RealizedPlaylist
@@ -104,7 +100,6 @@ class PlaybackService : MediaLibraryService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var playerStateCaptureScheduled = false
     private var playerStateCaptureJob: Job? = null
-    private val timerMutex = Mutex()
     @Volatile private var timerTarget = -1L
     @Volatile private var timerJob = null as Job?
     @Volatile private var timerFinishLastTrack = true
@@ -133,7 +128,7 @@ class PlaybackService : MediaLibraryService() {
         runBlocking { GlobalData.initialized.await() }
 
         playbackCache = PlaybackCache(this)
-        val mediaSourceFactory = playbackCache.mediaSourceFactory(this)
+        val mediaSourceFactory = playbackCache.mediaSourceFactory()
         val player =
             CustomizedPlayer(
                 this,
@@ -212,7 +207,8 @@ class PlaybackService : MediaLibraryService() {
                 .collect()
         }
 
-        bitmapLoader = CustomizedBitmapLoader(this)
+        val loader = CustomizedBitmapLoader(this)
+        bitmapLoader = loader
         mediaSession =
             MediaLibrarySession.Builder(
                     this,
@@ -227,7 +223,7 @@ class PlaybackService : MediaLibraryService() {
                         PendingIntent.FLAG_IMMUTABLE,
                     ),
                 )
-                .setBitmapLoader(bitmapLoader!!)
+                .setBitmapLoader(loader)
                 .setSessionExtras(
                     Bundle().apply { putInt(AUDIO_SESSION_ID_KEY, player.inner.audioSessionId) },
                 )
@@ -273,9 +269,10 @@ class PlaybackService : MediaLibraryService() {
     // region Initialization details
 
     /**
-     * [capturePlayerState] walks the whole play queue, so calling it synchronously for every player
-     * event can block the main thread for seconds on large queues when many events fire in quick
-     * succession (e.g. renderer retries). Coalesce bursts into one capture.
+     * Resolving [org.sunsetware.phocid.data.PlayerStateSnapshot] walks the whole play queue, so
+     * calling it for every player event can block the main thread for seconds on large queues when
+     * many events fire in quick succession (e.g. renderer retries). Coalesce bursts into one
+     * capture and resolve it off the main thread.
      */
     private fun schedulePlayerStateCapture(player: Player) {
         if (playerStateCaptureScheduled) return
@@ -430,8 +427,22 @@ class PlaybackService : MediaLibraryService() {
     private fun createListener(player: CustomizedPlayer): Player.Listener {
         return object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                schedulePlayerStateCapture(player)
-                GlobalData.playerTransientState.update { player.captureTransientState() }
+                if (
+                    events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_POSITION_DISCONTINUITY,
+                    )
+                ) {
+                    schedulePlayerStateCapture(player)
+                }
+                if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+                    GlobalData.playerTransientState.update { player.captureTransientState() }
+                }
                 if (
                     events.containsAny(
                         Player.EVENT_TIMELINE_CHANGED,
@@ -464,26 +475,15 @@ class PlaybackService : MediaLibraryService() {
                 }
                 if (
                     timerTarget >= 0 &&
+                        timerFinishLastTrack &&
+                        SystemClock.elapsedRealtime() >= timerTarget &&
                         events.containsAny(
                             Player.EVENT_IS_PLAYING_CHANGED,
                             Player.EVENT_MEDIA_ITEM_TRANSITION,
                         )
                 ) {
-                    mainScope.launch {
-                        timerMutex.withLock {
-                            if (
-                                timerTarget >= 0 &&
-                                    SystemClock.elapsedRealtime() >= timerTarget &&
-                                    timerFinishLastTrack
-                            ) {
-                                player.pause()
-                                timerTarget = -1
-                                mediaSession?.updateSessionExtras { putLong(TIMER_TARGET_KEY, -1) }
-                                timerJob?.cancel()
-                                timerJob = null
-                            }
-                        }
-                    }
+                    clearTimer()
+                    player.pause()
                 }
             }
 
@@ -827,45 +827,41 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun newTimerJob(player: Player): Job {
+    private fun newTimerJob(player: Player, target: Long, finishLastTrack: Boolean): Job {
         return mainScope.launch {
-            while (isActive) {
-                timerMutex.withLock {
-                    if (
-                        timerTarget >= 0 &&
-                            SystemClock.elapsedRealtime() >= timerTarget &&
-                            (!timerFinishLastTrack || !player.isPlaying)
-                    ) {
-                        player.pause()
-                        timerTarget = -1
-                        mediaSession?.updateSessionExtras { putLong(TIMER_TARGET_KEY, -1) }
-                        timerJob?.cancel()
-                        timerJob = null
-                    } else if (timerTarget < 0) {
-                        timerJob?.cancel()
-                        timerJob = null
-                    }
-                }
-
-                delay(1.seconds)
+            val delayMs = (target - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            if (delayMs > 0) delay(delayMs)
+            if (timerTarget != target || timerFinishLastTrack != finishLastTrack) return@launch
+            timerJob = null
+            if (!finishLastTrack || !player.isPlaying) {
+                clearTimer()
+                player.pause()
             }
+            // With finishLastTrack && playing, keep the expired target armed; onEvents pauses at
+            // the next track transition or playing-state change.
         }
+    }
+
+    private fun clearTimer() {
+        timerTarget = -1
+        timerJob?.cancel()
+        timerJob = null
+        mediaSession?.updateSessionExtras { putLong(TIMER_TARGET_KEY, -1) }
     }
 
     private fun onSetTimer(player: CustomizedPlayer, session: MediaSession, args: Bundle) {
         mainScope.launch {
-            timerMutex.withLock {
-                val target = args.getLong(TIMER_TARGET_KEY, -1)
-                val finishLastTrack = args.getBoolean(TIMER_FINISH_LAST_TRACK_KEY, true)
-                timerTarget = target
-                timerFinishLastTrack = finishLastTrack
-                session.updateSessionExtras {
-                    putLong(TIMER_TARGET_KEY, target)
-                    putBoolean(TIMER_FINISH_LAST_TRACK_KEY, finishLastTrack)
-                }
-                timerJob?.cancel()
-                timerJob = newTimerJob(player)
+            val target = args.getLong(TIMER_TARGET_KEY, -1)
+            val finishLastTrack = args.getBoolean(TIMER_FINISH_LAST_TRACK_KEY, true)
+            timerTarget = target
+            timerFinishLastTrack = finishLastTrack
+            session.updateSessionExtras {
+                putLong(TIMER_TARGET_KEY, target)
+                putBoolean(TIMER_FINISH_LAST_TRACK_KEY, finishLastTrack)
             }
+            timerJob?.cancel()
+            timerJob =
+                if (target >= 0) newTimerJob(player, target, finishLastTrack) else null
         }
     }
 

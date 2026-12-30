@@ -57,8 +57,10 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
     ): MonoAudioSamples? {
         if (windows.isEmpty()) return null
         return try {
+            if (!isActive()) return null
             open(extractor)
             val result = decodeAttempt(label, windows, isActive)
+            if (!isActive()) return null
             val needsFallback =
                 result == null ||
                     (windows.any { it.startMs > 0L } &&
@@ -70,6 +72,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
                 // Recreate the extractor/codec for a clean pass from the start of the track.
                 releaseExtractorAndCodec()
                 extractor = MediaExtractor()
+                if (!isActive()) return null
                 open(extractor)
                 decodeAttempt(
                     label,
@@ -88,6 +91,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         windows: List<AnalysisWindow>,
         isActive: () -> Boolean,
     ): MonoAudioSamples? {
+        if (!isActive()) return null
         val format =
             selectAudioTrack()
                 ?: run {
@@ -104,6 +108,7 @@ class AudioSamplesDecoder(private val context: Context) : AutoCloseable {
         inputChannelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT, 2).coerceAtLeast(1)
         inputPcmEncoding =
             format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        if (!isActive()) return null
         return try {
             prepareCodec(format, mime)
             decodeLoop(windows, isActive)

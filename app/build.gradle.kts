@@ -25,6 +25,9 @@ android {
         versionName = "20261222"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        resValue("string", "shortcut_action_continue", "$applicationId.CONTINUE")
+        resValue("string", "shortcut_action_shuffle", "$applicationId.SHUFFLE")
     }
 
     buildTypes {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.Log
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -510,8 +511,11 @@ class MainAppWidget : GlanceAppWidget() {
             {
                 try {
                     action(controllerFuture.get())
+                } catch (ex: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    Log.w("Phocid", "Widget controller unavailable", ex)
                 } catch (ex: Exception) {
-                    android.util.Log.w("Phocid", "Widget controller unavailable", ex)
+                    Log.w("Phocid", "Widget controller unavailable", ex)
                 } finally {
                     MediaController.releaseFuture(controllerFuture)
                 }

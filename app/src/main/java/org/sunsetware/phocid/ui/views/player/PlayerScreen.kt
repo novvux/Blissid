@@ -108,17 +108,18 @@ fun PlayerScreen(dragLock: DragLock, viewModel: MainViewModel = viewModel()) {
             .collectAsStateWithLifecycle()
     val playQueue by
         remember(playerManager, viewModel.libraryIndex, coroutineScope) {
-                playerManager.state.combine(coroutineScope, viewModel.libraryIndex) { state, library
-                    ->
-                    val trackCounts = mutableMapOf<Long, Int>()
-                    state.actualPlayQueue
-                        .mapIndexed { index, id -> library.tracks[id] ?: InvalidTrack }
-                        .map { track ->
-                            val occurrence = trackCounts.getOrPut(track.id) { 0 }
-                            trackCounts[track.id] = trackCounts[track.id]!! + 1
-                            (Pair(track.id, occurrence) as Any) to track
-                        }
-                }
+                playerManager.state
+                    .map(coroutineScope) { it.actualPlayQueue }
+                    .combine(coroutineScope, viewModel.libraryIndex) { queue, library ->
+                        val trackCounts = mutableMapOf<Long, Int>()
+                        queue
+                            .map { library.tracks[it] ?: InvalidTrack }
+                            .map { track ->
+                                val occurrence = trackCounts.getOrPut(track.id) { 0 }
+                                trackCounts[track.id] = occurrence + 1
+                                (Pair(track.id, occurrence) as Any) to track
+                            }
+                    }
             }
             .collectAsStateWithLifecycle()
     val currentTrack by

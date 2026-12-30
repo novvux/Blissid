@@ -7,7 +7,7 @@
         android:shortcutLongLabel="@string/shortcut_continue_long_label"
         android:shortcutShortLabel="@string/shortcut_continue_short_label">
         <intent
-            android:action="com.novvux.blissid.CONTINUE"
+            android:action="@string/shortcut_action_continue"
             android:targetClass="org.sunsetware.phocid.MainActivity" />
     </shortcut>
     <shortcut
@@ -17,7 +17,7 @@
         android:shortcutLongLabel="@string/shortcut_shuffle_long_label"
         android:shortcutShortLabel="@string/shortcut_shuffle_short_label">
         <intent
-            android:action="com.novvux.blissid.SHUFFLE"
+            android:action="@string/shortcut_action_shuffle"
             android:targetClass="org.sunsetware.phocid.MainActivity" />
     </shortcut>
 </shortcuts>

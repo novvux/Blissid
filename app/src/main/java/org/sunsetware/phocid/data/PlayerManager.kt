@@ -220,7 +220,7 @@ class PlayerManager(
     }
 
     fun removeTrack(index: Int) {
-        // [capturePlayerState] should take care of discontinuous [UNSHUFFLED_INDEX_KEY].
+        // Snapshot capture should take care of discontinuous [UNSHUFFLED_INDEX_KEY].
         mediaController.removeMediaItem(index)
     }
 

@@ -61,7 +61,7 @@ import org.sunsetware.phocid.data.AudioSamplesDecoder
  */
 @UnstableApi
 class CrossfadeController(
-    private val context: Context,
+    context: Context,
     private val player: ExoPlayer,
     private val audioAttributes: AudioAttributes,
     private val mediaSourceFactory: MediaSource.Factory,
@@ -99,7 +99,6 @@ class CrossfadeController(
     private var volumeRestoreStartMs = 0L
 
     private val beatScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val beatCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val beatLock = Any()
     private var beatDecoder: AudioSamplesDecoder? = null
 
@@ -128,7 +127,8 @@ class CrossfadeController(
 
     fun setBeatMatchingEnabled(enabled: Boolean) {
         beatMatchingEnabled = enabled
-        if (!enabled) shadow?.playbackParameters = player.playbackParameters
+        if (enabled) maybePrecomputeBeatInfo()
+        else shadow?.playbackParameters = player.playbackParameters
     }
 
     private val playerListener =
@@ -141,6 +141,7 @@ class CrossfadeController(
                         reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> beginHandoff()
                     else -> cancel()
                 }
+                maybePrecomputeBeatInfo()
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -179,6 +180,7 @@ class CrossfadeController(
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 cancel()
+                maybePrecomputeBeatInfo()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -203,10 +205,7 @@ class CrossfadeController(
             override fun run() {
                 if (closed) return
                 when (state) {
-                    State.IDLE -> {
-                        maybePrecomputeBeatInfo()
-                        maybeArm()
-                    }
+                    State.IDLE -> maybeArm()
                     State.ARMED -> driveArmed()
                     State.FADING -> driveFade()
                     State.HANDOFF -> driveHandoff()
@@ -420,20 +419,23 @@ class CrossfadeController(
         val targets = buildList {
             add(player.currentMediaItem ?: return)
             val nextIndex = nextItemIndex()
-            if (nextIndex != C.INDEX_UNSET) add(player.getMediaItemAt(nextIndex))
-            val nextNextIndex =
-                player.currentTimeline.getNextWindowIndex(
-                    nextIndex,
-                    player.repeatMode,
-                    player.shuffleModeEnabled,
-                )
-            if (nextNextIndex != C.INDEX_UNSET) add(player.getMediaItemAt(nextNextIndex))
+            if (nextIndex != C.INDEX_UNSET) {
+                add(player.getMediaItemAt(nextIndex))
+                val nextNextIndex =
+                    player.currentTimeline.getNextWindowIndex(
+                        nextIndex,
+                        player.repeatMode,
+                        player.shuffleModeEnabled,
+                    )
+                if (nextNextIndex != C.INDEX_UNSET) add(player.getMediaItemAt(nextNextIndex))
+            }
         }
         val pending =
             targets.mapNotNull(::mediaKey).distinct().filterNot { beatCache.containsKey(it) }
         if (pending.isEmpty()) return
         beatJob =
             beatScope.launch {
+                val job = coroutineContext[Job]
                 for (key in pending) {
                     if (!isActive) break
                     val info =
@@ -460,6 +462,12 @@ class CrossfadeController(
                             .getOrNull()
                     handler.post {
                         if (!closed) beatCache[key] = info
+                    }
+                }
+                handler.post {
+                    if (!closed && beatJob === job) {
+                        beatJob = null
+                        maybePrecomputeBeatInfo()
                     }
                 }
             }
@@ -617,13 +625,14 @@ class CrossfadeController(
             it.removeListener(shadowListener)
             it.release()
         }
-        beatCleanupScope.launch {
+        val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        cleanupScope.launch {
             runCatching { activeBeatJob?.join() }
             synchronized(beatLock) {
                 runCatching { beatDecoder?.close() }
                 beatDecoder = null
             }
-            beatCleanupScope.cancel()
+            cleanupScope.cancel()
         }
     }
 

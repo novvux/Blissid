@@ -44,8 +44,14 @@ object TrackBeatProvider {
     private const val MIN_TEMPO_RMS = 0.02f
     private const val MAX_CACHE_SIZE = 24
 
-    private val cache = LinkedHashMap<Long, TrackAudioProfile>()
+    private val cache =
+        object : LinkedHashMap<Long, TrackAudioProfile>(MAX_CACHE_SIZE, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<Long, TrackAudioProfile>?
+            ): Boolean = size > MAX_CACHE_SIZE
+        }
     private val mutex = Mutex()
+    private var audioDecoder: AudioSamplesDecoder? = null
 
     suspend fun estimate(context: Context, track: Track): TrackAudioProfile {
         if (track === InvalidTrack) return EMPTY_PROFILE
@@ -73,11 +79,12 @@ object TrackBeatProvider {
                                     .coerceAtLeast(0L)
                             AnalysisWindow(startMs, WINDOW_MILLIS)
                         }
-                    val samples = runCatching {
-                        AudioSamplesDecoder(context).use { decoder ->
-                            decoder.decode(track.uri, windows)
-                        }
-                    }
+                    val decoder =
+                        audioDecoder
+                            ?: AudioSamplesDecoder(context.applicationContext).also {
+                                audioDecoder = it
+                            }
+                    val samples = runCatching { decoder.decode(track.uri, windows) }
                         .onFailure {
                             Log.w("Phocid", "Can't decode audio for ${track.displayTitle}", it)
                         }
@@ -123,10 +130,7 @@ object TrackBeatProvider {
                         buildIntensity(interpolate(rms)),
                     )
                 }
-            synchronized(cache) {
-                if (cache.size >= MAX_CACHE_SIZE) cache.remove(cache.keys.first())
-                cache[track.id] = profile
-            }
+            synchronized(cache) { cache[track.id] = profile }
             profile
         }
     }
